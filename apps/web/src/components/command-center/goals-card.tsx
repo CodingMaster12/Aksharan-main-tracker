@@ -21,40 +21,39 @@ const goals = [
 
 export function GoalsCard() {
   return (
-    <div className="bg-card border border-border rounded-xl p-5 space-y-3">
+    <div className="glass-card gradient-border-top p-5 pt-7 space-y-4">
       <div className="flex items-center gap-2 text-primary">
         <Rocket className="w-4 h-4" />
         <h2 className="text-sm font-semibold uppercase tracking-wider">
           Goals
         </h2>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {goals.map((goal) => (
-          <div key={goal} className="flex flex-col items-center gap-1.5">
-            {/* Progress ring placeholder */}
-            <div className="relative w-10 h-10">
-              <svg className="w-10 h-10 -rotate-90" viewBox="0 0 36 36">
+          <div key={goal} className="flex flex-col items-center gap-2">
+            <div className="relative w-12 h-12">
+              <svg className="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
                 <circle
                   cx="18"
                   cy="18"
                   r="15"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="2"
-                  className="text-muted"
+                  strokeWidth="1.5"
+                  className="text-primary/[0.08]"
                 />
                 <circle
                   cx="18"
                   cy="18"
                   r="15"
                   fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
+                  stroke="url(#ring-gradient)"
+                  strokeWidth="1.5"
                   strokeDasharray="0 94.25"
-                  className="text-primary/30"
+                  strokeLinecap="round"
                 />
               </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-[9px] font-mono text-muted-foreground">
+              <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-muted-foreground">
                 0%
               </span>
             </div>
@@ -64,6 +63,14 @@ export function GoalsCard() {
           </div>
         ))}
       </div>
+      <svg className="absolute w-0 h-0">
+        <defs>
+          <linearGradient id="ring-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#00d4ff" />
+            <stop offset="100%" stopColor="#f0a500" />
+          </linearGradient>
+        </defs>
+      </svg>
     </div>
   );
 }
