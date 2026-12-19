@@ -1,6 +1,7 @@
 {
   "name": "jarvis",
   "private": true,
+  "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "pnpm --filter @jarvis/web dev",
     "build": "pnpm --filter @jarvis/web build",
