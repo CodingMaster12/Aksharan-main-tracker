@@ -1,0 +1,13 @@
+{
+  "name": "jarvis",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @jarvis/web dev",
+    "build": "pnpm --filter @jarvis/web build",
+    "lint": "pnpm --filter @jarvis/web lint"
+  },
+  "devDependencies": {
+    "supabase": "^2.22.0",
+    "typescript": "^5.7.0"
+  }
+}
