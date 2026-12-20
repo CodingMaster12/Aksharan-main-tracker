@@ -10,11 +10,14 @@ import ProjectsView from "./ProjectsView";
 import AppointmentsView, { countdown, KIND_COLOR } from "./AppointmentsView";
 import Jarvis from "./Jarvis";
 import TouchIdRow from "./TouchIdRow";
+import BackupRow from "./BackupRow";
+import SearchPalette from "./SearchPalette";
+import Reminders from "./Reminders";
 import { Icon, IconName } from "./icons";
 import { dayKey } from "@/lib/useStoredState";
 import { useCloudTable, useSyncState } from "@/lib/useCloudTable";
 import { supabase } from "@/lib/supabase";
-import { Appointment, CalEvent, Folder, Habit, Project, Todo } from "@/lib/types";
+import { Appointment, CalEvent, Folder, Habit, Project, Todo, eventsOn } from "@/lib/types";
 
 type TabId = "home" | "calendar" | "appointments" | "tasks" | "habits" | "projects" | "folders" | "vault";
 type Tab = { id: TabId; label: string; icon: IconName; title: string; color: string };
@@ -47,6 +50,7 @@ export default function Dashboard() {
   const [mounted, setMounted] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [now, setNow] = useState(new Date());
   const [vaultSet, setVaultSet] = useState(false);
   const [selectedDay, setSelectedDay] = useState(dayKey(new Date()));
@@ -80,6 +84,20 @@ export default function Dashboard() {
   }, []);
   useEffect(() => { window.dispatchEvent(new Event("scroll")); }, [tab]);
 
+  // Repeating daily tasks: remember the day they were ticked, and untick them on a new day.
+  const todayKey = dayKey(now);
+  useEffect(() => {
+    if (!ready) return;
+    const needs = todos.some((t) => (t.done && !t.doneOn) || (!t.done && t.doneOn) || (t.repeats && t.done && t.doneOn && t.doneOn < todayKey));
+    if (!needs) return;
+    setTodos((all) => all.map((t) => {
+      if (t.repeats && t.done && t.doneOn && t.doneOn < todayKey) return { ...t, done: false, doneOn: undefined };
+      if (t.done && !t.doneOn) return { ...t, doneOn: todayKey };
+      if (!t.done && t.doneOn) return { ...t, doneOn: undefined };
+      return t;
+    }));
+  }, [todos, ready, todayKey, setTodos]);
+
   const go = (id: TabId) => {
     if (window.location.hash !== `#${id}`) window.location.hash = id;
     setTab(id); setMoreOpen(false);
@@ -89,7 +107,7 @@ export default function Dashboard() {
   const daily = todos.filter((t) => t.scope === "daily");
   const dailyDone = daily.filter((t) => t.done).length;
   const openTodos = todos.filter((t) => !t.done);
-  const todayEvents = events.filter((e) => e.date === today).sort((a, b) => a.time.localeCompare(b.time));
+  const todayEvents = eventsOn(events, today).sort((a, b) => a.time.localeCompare(b.time));
   const habitsDone = habits.filter((h) => h.log.includes(today)).length;
   const bestStreak = Math.max(0, ...habits.map((h) => streak(h.log)));
   const activeFolders = folders.filter((f) => f.status !== "Done");
@@ -142,6 +160,7 @@ export default function Dashboard() {
           <div className="sys-row"><span>VAULT</span><span className={vaultSet ? "ok" : "warn-t"}>{vaultSet ? "ENCRYPTED" : "NOT SET"}</span></div>
           <div className="sys-row"><span>VOICE</span><span style={{ color: "var(--purple)" }}>STANDBY</span></div>
           <TouchIdRow />
+          <BackupRow />
         </div>
       </aside>
 
@@ -152,8 +171,10 @@ export default function Dashboard() {
             <h1 className="page-title display grad-text">{current.title}</h1>
           </div>
           <div className="top-right">
+            <button className="chip mono search-chip" onClick={() => setSearchOpen(true)} title="Search everything (⌘K)">⌕ SEARCH <kbd>⌘K</kbd></button>
             <span className={`chip mono sync-${sync}`} title="Cloud save status"><span className="dot" /> {sync === "saving" ? "SAVING…" : sync === "error" ? "SAVE FAILED" : "SYNCED"}</span>
             <span className="chip mono">{now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · {now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
+            <Reminders events={events} appointments={appointments} />
             <button className="mic-btn" aria-label="Voice control (coming soon)" title="Voice control coming soon"><Icon name="mic" /></button>
             <button className="ghost-btn signout-btn" onClick={() => supabase.auth.signOut()} title="Sign out">Sign out</button>
           </div>
@@ -257,7 +278,7 @@ export default function Dashboard() {
               <section className="card c-4">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Next 7 days</div></div>
                 <ul className="mini-list">
-                  {[...events.map((e) => ({ id: e.id, date: e.date, time: e.time, title: e.title, c: e.color })),
+                  {[...Array.from({ length: 8 }, (_, i) => dayKey(new Date(now.getTime() + i * 864e5))).flatMap((k) => eventsOn(events, k)).map((e) => ({ id: e.id + e.date, date: e.date, time: e.time, title: e.title, c: e.color })),
                     ...appointments.map((a) => ({ id: a.id, date: a.date, time: a.time, title: a.title, c: KIND_COLOR[a.kind] }))]
                     .filter((e) => e.date >= today && e.date <= dayKey(new Date(now.getTime() + 7 * 864e5)))
                     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
@@ -331,6 +352,10 @@ export default function Dashboard() {
           {tab === "folders" && <FoldersCard folders={folders} setFolders={setFolders} />}
         </div>
       </main>
+
+      <SearchPalette open={searchOpen} setOpen={setSearchOpen} todos={todos} events={events} appointments={appointments}
+        habits={habits} projects={projects} folders={folders}
+        onPick={(t, day) => { if (day) setSelectedDay(day); go(t as TabId); }} />
 
       <nav className="bottom-nav">
         {MOBILE_MAIN.map((id) => {
