@@ -1,18 +1,19 @@
 "use client";
-import { useState } from "react";
+import { jarvis, useJarvis } from "@/lib/jarvisStore";
 
-// Decorative JARVIS voice emblem. Not wired to any audio yet.
+// The JARVIS emblem. Click it to talk; it animates while listening, thinking and speaking.
 const BARS = 48;
 const heights = Array.from({ length: BARS }, (_, i) => 10 + Math.round(18 * Math.abs(Math.sin(i * 1.7)) + 8 * Math.abs(Math.cos(i * 0.6))));
 
 export default function Jarvis() {
-  const [ping, setPing] = useState(0);
+  const { open, status } = useJarvis();
+  const live = open && status !== "idle";
+  const label = { idle: "AT YOUR SERVICE", listening: "LISTENING…", thinking: "THINKING…", speaking: "SPEAKING", confirm: "CONFIRM?" }[status];
   return (
     <button
-      className={`jarvis ${ping ? "ping" : ""}`}
-      key={ping}
-      aria-label="JARVIS voice (coming soon)"
-      onClick={() => { setPing(Date.now()); setTimeout(() => setPing(0), 1600); }}
+      className={`jarvis ${live ? `live st-${status}` : ""}`}
+      aria-label="Talk to J.A.R.V.I.S"
+      onClick={() => jarvis.summon()}
     >
       <span className="jarvis-halo" />
       <svg className="rings" viewBox="0 0 300 300">
@@ -42,8 +43,8 @@ export default function Jarvis() {
       <span className="jarvis-core" />
       <span className="jarvis-status mono">
         <span className="dot blue" />
-        <span className="js-idle">J.A.R.V.I.S · STANDBY</span>
-        <span className="js-hover">{ping ? "VOICE COMING SOON" : "AT YOUR SERVICE"}</span>
+        <span className="js-idle">{live ? label : "J.A.R.V.I.S · ONLINE"}</span>
+        <span className="js-hover">{live ? label : "CLICK OR ⌘J TO TALK"}</span>
       </span>
     </button>
   );

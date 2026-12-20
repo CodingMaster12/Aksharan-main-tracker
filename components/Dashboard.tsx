@@ -13,6 +13,9 @@ import TouchIdRow from "./TouchIdRow";
 import BackupRow from "./BackupRow";
 import SearchPalette from "./SearchPalette";
 import Reminders from "./Reminders";
+import JarvisConsole from "./JarvisConsole";
+import Dictation from "./Dictation";
+import { jarvis, useJarvis } from "@/lib/jarvisStore";
 import { Icon, IconName } from "./icons";
 import { dayKey } from "@/lib/useStoredState";
 import { useCloudTable, useSyncState } from "@/lib/useCloudTable";
@@ -62,6 +65,7 @@ export default function Dashboard() {
   const [appointments, setAppointments, l6] = useCloudTable<Appointment>("appointments");
   const ready = l1 && l2 && l3 && l4 && l5 && l6;
   const sync = useSyncState();
+  const voice = useJarvis();
 
   useEffect(() => {
     setMounted(true);
@@ -158,7 +162,7 @@ export default function Dashboard() {
         <div className="side-foot mono">
           <div className="sys-row"><span>CLOUD</span><span className={sync === "error" ? "warn-t" : "ok"}>{sync === "error" ? "ERROR" : "ONLINE"}</span></div>
           <div className="sys-row"><span>VAULT</span><span className={vaultSet ? "ok" : "warn-t"}>{vaultSet ? "ENCRYPTED" : "NOT SET"}</span></div>
-          <div className="sys-row"><span>VOICE</span><span style={{ color: "var(--purple)" }}>STANDBY</span></div>
+          <div className="sys-row"><span>VOICE</span><span style={{ color: voice.open && voice.status !== "idle" ? "var(--green)" : "var(--purple)" }}>{voice.open && voice.status !== "idle" ? voice.status.toUpperCase() : "READY · ⌘J"}</span></div>
           <TouchIdRow />
           <BackupRow />
         </div>
@@ -175,7 +179,7 @@ export default function Dashboard() {
             <span className={`chip mono sync-${sync}`} title="Cloud save status"><span className="dot" /> {sync === "saving" ? "SAVING…" : sync === "error" ? "SAVE FAILED" : "SYNCED"}</span>
             <span className="chip mono">{now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · {now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
             <Reminders events={events} appointments={appointments} />
-            <button className="mic-btn" aria-label="Voice control (coming soon)" title="Voice control coming soon"><Icon name="mic" /></button>
+            <button className={`mic-btn ${voice.open && voice.status === "listening" ? "on" : ""}`} aria-label="Talk to J.A.R.V.I.S" title="Talk to J.A.R.V.I.S (⌘J)" onClick={() => jarvis.summon()}><Icon name="mic" /></button>
             <button className="ghost-btn signout-btn" onClick={() => supabase.auth.signOut()} title="Sign out">Sign out</button>
           </div>
         </header>
@@ -189,7 +193,7 @@ export default function Dashboard() {
                   <h1 className="display">{greeting(now.getHours())}.<br /><span className="accent grad-text">All systems ready.</span></h1>
                   <p className="lead">
                     {daily.length - dailyDone} daily tasks left, {todayEvents.length} events and {todayAppts.length} appointment{todayAppts.length === 1 ? "" : "s"} today,
-                    and {habits.length - habitsDone} habits to log. Voice control is coming soon.
+                    and {habits.length - habitsDone} habits to log. Click the emblem or press ⌘J to talk to me.
                   </p>
                   <div className="hero-actions">
                     <button className="pill-btn solid" onClick={() => go("tasks")}>Today&apos;s tasks</button>
@@ -265,7 +269,7 @@ export default function Dashboard() {
                 <div className="log">
                   <div><span className="ts">{fmtTime(`${now.getHours()}:${now.getMinutes()}`)}</span><span className="ok">●</span> Signed in · cloud sync active</div>
                   <div><span className="ts">--:--</span><span style={{ color: "var(--blue-bright)" }}>●</span> {events.length} events and {appointments.length} appointments synced to calendar</div>
-                  <div><span className="ts">--:--</span><span style={{ color: "var(--purple)" }}>●</span> {projects.length} projects indexed · voice module on standby</div>
+                  <div><span className="ts">--:--</span><span style={{ color: "var(--purple)" }}>●</span> {projects.length} projects indexed · voice module online</div>
                   <div><span className="ts">--:--</span><span className={vaultSet ? "ok" : "warn-t"}>●</span> Vault {vaultSet ? "encrypted and locked" : "awaiting master password"}</div>
                 </div>
               </section>
@@ -352,6 +356,12 @@ export default function Dashboard() {
           {tab === "folders" && <FoldersCard folders={folders} setFolders={setFolders} />}
         </div>
       </main>
+
+      <JarvisConsole
+        data={{ todos, events, habits, folders, projects, appointments }}
+        setters={{ setTodos, setEvents, setHabits, setFolders, setProjects, setAppointments }}
+        navigate={(t, day) => { if (day) setSelectedDay(day); go(t as TabId); }} />
+      <Dictation />
 
       <SearchPalette open={searchOpen} setOpen={setSearchOpen} todos={todos} events={events} appointments={appointments}
         habits={habits} projects={projects} folders={folders}

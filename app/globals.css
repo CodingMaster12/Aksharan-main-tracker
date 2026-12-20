@@ -797,3 +797,79 @@ select.field { appearance: none; cursor: pointer; }
 .event-editor label { min-width: 0; }
 .event.open > div:nth-child(2) { overflow: hidden; }
 .event-editor .field.compact { padding: 0.45rem 0.55rem; font-size: 0.8rem; }
+
+/* ---------- Phase 2: voice ---------- */
+/* Dictation mic that floats inside the focused text box */
+.has-mic { padding-right: 2.4rem !important; }
+.dict-mic {
+  position: fixed; z-index: 80; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  border: 1px solid var(--line-strong); background: rgba(8, 20, 44, 0.9); color: var(--blue-bright);
+  cursor: pointer; animation: pop 0.25s var(--spring); transition: background 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s var(--spring);
+}
+.dict-mic:hover { transform: scale(1.08); box-shadow: 0 0 14px rgba(61, 162, 255, 0.5); }
+.dict-mic.live { color: #fff; background: var(--red); border-color: var(--red); box-shadow: 0 0 18px rgba(255, 61, 94, 0.7); }
+.dict-mic.live::after { content: ""; position: absolute; inset: -5px; border-radius: 11px; border: 1px solid var(--red); animation: ripple 1s var(--ease) infinite; }
+.dict-bubble {
+  position: fixed; z-index: 80; width: max-content; max-width: 280px; transform: translateX(-100%); padding: 0.45rem 0.7rem; border-radius: 8px; font-size: 0.68rem; letter-spacing: 0.12em;
+  background: rgba(6, 16, 36, 0.95); border: 1px solid var(--line-strong); color: var(--text-soft); text-align: right;
+  animation: fade 0.2s; pointer-events: none;
+}
+.dict-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); animation: blink 0.8s infinite; margin-right: 0.3rem; }
+.mic-btn.on { background: var(--red); color: #fff; border-color: var(--red); }
+
+/* Home emblem reacting to the live voice state */
+.jarvis.live .jarvis-halo { opacity: 1; transform: scale(1.15); }
+.jarvis.st-listening .jarvis-wave span { animation: talk 0.3s ease-in-out infinite alternate; background: linear-gradient(180deg, var(--green), rgba(34, 240, 138, 0)); }
+.jarvis.st-listening .jarvis-core { background: radial-gradient(circle, #eafff4 0%, var(--green) 35%, rgba(34, 240, 138, 0.35) 65%, transparent 72%); box-shadow: 0 0 70px rgba(34, 240, 138, 0.7); }
+.jarvis.st-thinking .ring-a { animation-duration: 1.6s; } .jarvis.st-thinking .ring-b { animation-duration: 1.1s; } .jarvis.st-thinking .ring-c { animation-duration: 3s; }
+.jarvis.st-thinking .jarvis-core { background: radial-gradient(circle, #f3ebff 0%, var(--purple) 35%, rgba(155, 107, 255, 0.4) 65%, transparent 72%); box-shadow: 0 0 70px rgba(155, 107, 255, 0.8); }
+.jarvis.st-speaking .jarvis-wave span { animation: talk 0.22s ease-in-out infinite alternate; }
+.jarvis.st-speaking .jarvis-core { animation-duration: 0.6s; }
+.jarvis.st-confirm .jarvis-core { background: radial-gradient(circle, #fff0f3 0%, var(--red) 35%, rgba(255, 61, 94, 0.4) 65%, transparent 72%); box-shadow: 0 0 70px rgba(255, 61, 94, 0.7); }
+.jarvis.live .js-idle { display: inline; } .jarvis.live .js-hover { display: none; }
+
+/* Voice console */
+.jc-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(2, 6, 16, 0.6); backdrop-filter: blur(6px); display: grid; place-items: center; animation: fade 0.2s; padding: 1rem; }
+.jc {
+  --c: var(--blue-bright);
+  width: min(560px, 100%); max-height: min(760px, 92vh); display: flex; flex-direction: column; align-items: center; gap: 0.6rem;
+  padding: 1rem 1.2rem 0.9rem; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--c) 16%, transparent), transparent 60%), linear-gradient(180deg, rgba(12, 28, 60, 0.97), rgba(6, 16, 36, 0.97));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 60px color-mix(in srgb, var(--c) 25%, transparent);
+  animation: cardIn 0.35s var(--ease); transition: border-color 0.4s, box-shadow 0.4s;
+}
+.jc.s-listening { --c: var(--green); } .jc.s-thinking { --c: var(--purple); } .jc.s-confirm { --c: var(--red); }
+.jc-head { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+.jc-title { font-size: 0.72rem; letter-spacing: 0.16em; color: var(--text-soft); display: flex; gap: 0.5rem; align-items: center; }
+.jc-head-r { display: flex; gap: 0.4rem; }
+.jc-small { padding: 0.3rem 0.6rem; font-size: 0.72rem; }
+.jc-orb { position: relative; width: 150px; height: 150px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; margin-top: 0.3rem; }
+.jc-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--c); border-left-color: color-mix(in srgb, var(--c) 40%, transparent); animation: spin 6s linear infinite; transition: border-color 0.4s; }
+.jc-ring.r2 { inset: 14px; border-top-color: var(--purple); animation-duration: 4s; animation-direction: reverse; }
+.jc-ring.r3 { inset: 28px; border: 1px dashed color-mix(in srgb, var(--c) 50%, transparent); animation-duration: 14s; }
+.jc-core {
+  width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; color: #04101f;
+  background: radial-gradient(circle, #fff 0%, var(--c) 45%, color-mix(in srgb, var(--c) 30%, transparent) 75%);
+  box-shadow: 0 0 40px var(--c); animation: pulse 2.4s ease-in-out infinite; transition: background 0.4s, box-shadow 0.4s, transform 0.3s var(--spring);
+}
+.jc-orb:hover .jc-core { transform: scale(1.1); }
+.s-listening .jc-ring { animation-duration: 1.6s; } .s-listening .jc-core { animation-duration: 0.7s; }
+.s-thinking .jc-ring { animation-duration: 0.9s; } .s-thinking .jc-ring.r2 { animation-duration: 0.7s; }
+.s-speaking .jc-core { animation-duration: 0.45s; }
+.jc-status { font-size: 0.75rem; letter-spacing: 0.22em; color: var(--c); transition: color 0.4s; }
+.jc-heard { font-size: 1.05rem; color: #fff; text-align: center; max-width: 90%; animation: fade 0.2s; }
+.jc-confirm { display: flex; gap: 0.6rem; }
+.jc-yes { background: var(--red) !important; border-color: var(--red) !important; }
+.jc-log { width: 100%; flex: 1; min-height: 120px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; padding: 0.6rem; border-radius: 10px; border: 1px solid var(--line); background: rgba(3, 10, 24, 0.55); }
+.jc-line { display: flex; gap: 0.6rem; font-size: 0.92rem; line-height: 1.45; animation: rise 0.3s var(--ease); }
+.jc-line.you { color: var(--text-soft); }
+.jc-line.jarvis { color: #fff; }
+.jc-line.sys { font-family: var(--font-mono), monospace; font-size: 0.72rem; color: var(--green); letter-spacing: 0.04em; padding-left: 3.6rem; }
+.jc-who { flex: 0 0 3rem; font-size: 0.64rem; letter-spacing: 0.14em; padding-top: 0.22rem; color: var(--muted); }
+.jc-line.jarvis .jc-who { color: var(--blue-bright); }
+.jc-hints { color: var(--text-soft); font-size: 0.9rem; display: grid; gap: 0.3rem; padding: 0.3rem; }
+.jc-hint-title { font-size: 0.64rem; letter-spacing: 0.18em; color: var(--muted); margin-bottom: 0.2rem; }
+.jc-type { width: 100%; display: flex; gap: 0.5rem; }
+.jc-type .field { flex: 1; }
+.jc-foot { font-size: 0.62rem; letter-spacing: 0.16em; color: var(--muted); }
+@media (max-width: 640px) { .jc-orb { width: 120px; height: 120px; } .jc-log { max-height: 34vh; } }
