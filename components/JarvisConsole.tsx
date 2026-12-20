@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Icon } from "./icons";
 import { supabase } from "@/lib/supabase";
-import { canListen, listen, speak, stopSpeaking } from "@/lib/speech";
+import { canListen, listen, listenForCommand, speak, stopSpeaking } from "@/lib/speech";
 import { jarvis, useJarvis } from "@/lib/jarvisStore";
 import { ExecEnv, PlannerData, PlannerSetters, runTool, snapshot } from "@/lib/jarvisExec";
 import type { Section } from "@/lib/jarvisTools";
@@ -96,10 +96,11 @@ export default function JarvisConsole({ data, setters, navigate }: {
     stopSpeaking();
     jarvis.setStatus("listening");
     setHeard("");
-    stopListen.current = listen({
+    // Keeps listening through pauses until you say "period".
+    stopListen.current = listenForCommand({
       onText: (t) => setHeard(t),
       onError: (m) => setReply(m),
-      onEnd: (t) => { stopListen.current = null; setHeard(""); resolve(t); },
+      onDone: (t) => { stopListen.current = null; setHeard(""); resolve(t); },
     });
   }), []);
 
@@ -202,8 +203,8 @@ export default function JarvisConsole({ data, setters, navigate }: {
     if (stopListen.current) { stopListen.current(); return; }
     if (!canListen()) { setReply("This browser can't listen. Use Safari or Chrome, or type below."); return; }
     const t = await hear();
-    if (t) ask(t); else jarvis.setStatus("idle");
-  }, [hear, ask]);
+    if (t) ask(t); else { jarvis.setStatus("idle"); closeTimer.current = setTimeout(close, 1500); }
+  }, [hear, ask, close]);
 
   useEffect(() => { if (open && wake) { setHud(false); talk(); } }, [wake]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -248,13 +249,13 @@ export default function JarvisConsole({ data, setters, navigate }: {
             </span>
           </div>
           {orb(220)}
-          <div className="jv-status mono">{label}</div>
+          <div className="jv-status mono">{label}{status === "listening" && heard ? " · SAY “PERIOD” TO SEND" : ""}</div>
           <div className="jv-words">
             {heard ? <div className="jv-heard">“{heard}”</div>
               : confirmQ ? <div className="jv-reply">{confirmQ}</div>
               : reply ? <div className="jv-reply">{reply}</div>
               : you ? <div className="jv-you">“{you}”</div>
-              : status === "listening" ? <div className="jv-prompt">How can I help?</div>
+              : status === "listening" ? <div className="jv-prompt">How can I help? Say “period” when you’re done.</div>
               : <div className="jv-prompt">Click the orb or press ⌘J and tell me what you need.</div>}
             {doing && <div className="jv-doing mono">▸ {doing.toUpperCase()}</div>}
             {steps.map((s, i) => <div key={i} className="jv-step mono">✓ {s}</div>)}

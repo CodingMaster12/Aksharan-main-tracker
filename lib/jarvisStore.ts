@@ -11,7 +11,16 @@ const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((s
 export const jarvis = {
   get: () => state,
   /** Open the console and start listening. */
-  summon: () => set({ open: true, wake: Date.now() }),
+  summon: () => {
+    // Speaking needs a click or key press first in some browsers: unlock it now,
+    // so the spoken reply can play later without you touching anything.
+    try {
+      if (typeof window !== "undefined" && "speechSynthesis" in window && !state.open) {
+        const u = new SpeechSynthesisUtterance(" "); u.volume = 0; window.speechSynthesis.speak(u);
+      }
+    } catch { /* ignore */ }
+    set({ open: true, wake: Date.now() });
+  },
   close: () => set({ open: false, status: "idle" }),
   setStatus: (status: JarvisStatus) => set({ status }),
 };
