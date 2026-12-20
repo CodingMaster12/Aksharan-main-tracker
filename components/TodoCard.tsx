@@ -13,7 +13,10 @@ export default function TodoCard({ todos, setTodos }: {
     <div className="card span-4">
       <div className="card-head">
         <div className="card-title display"><span className="icon-dot" style={{ background: "var(--coral)" }} />To-do</div>
-        <span className="card-tag">{done}/{todos.length} done</span>
+        <span style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
+          <span className="card-tag">{done}/{todos.length} done</span>
+          {done > 0 && <button className="link-btn" onClick={() => setTodos((all) => all.filter((x) => !x.done))}>Clear done</button>}
+        </span>
       </div>
       <div className="progress" style={{ marginBottom: "1rem" }}><div style={{ width: `${pct}%` }} /></div>
       <form className="todo-form" onSubmit={(e) => {
@@ -33,7 +36,8 @@ export default function TodoCard({ todos, setTodos }: {
               onClick={() => setTodos((all) => all.map((x) => x.id === t.id ? { ...x, done: !x.done } : x))}>
               {t.done && "✓"}
             </button>
-            <span className="todo-text">{t.text}</span>
+            <input className="inline-edit todo-text" value={t.text} aria-label="Task"
+              onChange={(e) => setTodos((all) => all.map((x) => x.id === t.id ? { ...x, text: e.target.value } : x))} />
             <button className="todo-del" aria-label="Delete" onClick={() => setTodos((all) => all.filter((x) => x.id !== t.id))}>×</button>
           </li>
         ))}

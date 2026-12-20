@@ -30,15 +30,19 @@ export default function HabitCard({ habits, setHabits }: {
         <span>Habit</span>
         {week.map((d) => <span key={dayKey(d)}>{d.toLocaleDateString(undefined, { weekday: "narrow" })}</span>)}
         <span style={{ textAlign: "right" }}>Streak</span>
+        <span />
       </div>
+      {habits.length === 0 && <div className="empty">Add a habit to start tracking.</div>}
       {habits.map((h) => (
         <div className="habit-row" key={h.id}>
-          <span className="habit-name">{h.name}</span>
+          <input className="inline-edit habit-name" value={h.name} aria-label="Habit name"
+            onChange={(e) => setHabits((all) => all.map((x) => x.id === h.id ? { ...x, name: e.target.value } : x))} />
           {week.map((d) => {
             const k = dayKey(d); const on = h.log.includes(k);
             return <button key={k} aria-label={`${h.name} ${k}`} className={`habit-cell ${on ? "on" : ""} ${k === todayK ? "today" : ""}`} onClick={() => toggle(h.id, k)} />;
           })}
           <span className="streak">{streak(h.log)}🔥</span>
+          <button className="todo-del habit-del" aria-label={`Delete ${h.name}`} onClick={() => setHabits((all) => all.filter((x) => x.id !== h.id))}>×</button>
         </div>
       ))}
       <form onSubmit={(e) => {

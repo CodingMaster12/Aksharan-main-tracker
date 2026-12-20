@@ -61,7 +61,8 @@ export default function CalendarCard({ events, setEvents }: {
             <div className="event" key={e.id}>
               <div className="event-bar" style={{ background: e.color }} />
               <div>
-                <div className="event-title">{e.title}</div>
+                <input className="inline-edit event-title" value={e.title} aria-label="Event title"
+                  onChange={(ev) => setEvents((all) => all.map((x) => x.id === e.id ? { ...x, title: ev.target.value } : x))} />
                 <div className="event-time">{e.time || "All day"}</div>
               </div>
               <button className="todo-del" style={{ opacity: 0.7 }} aria-label="Remove event"

@@ -26,11 +26,12 @@ const SEED_HABITS: Habit[] = [
   { id: "h3", name: "Sleep by 11", log: [] },
   { id: "h4", name: "Drink 3L water", log: [] },
 ];
+const fi = (...texts: [string, boolean][]) => texts.map(([text, done], i) => ({ id: `s${i}${text.length}`, text, done }));
 const SEED_FOLDERS: Folder[] = [
-  { id: "f1", name: "School", items: 12, status: "Urgent", color: "var(--coral)", progress: 45 },
-  { id: "f2", name: "J.A.R.V.I.S build", items: 6, status: "Active", color: "var(--cyan)", progress: 15 },
-  { id: "f3", name: "Applications", items: 9, status: "Ongoing", color: "var(--purple)", progress: 60 },
-  { id: "f4", name: "Health & fitness", items: 4, status: "Active", color: "#c7b2ff", progress: 30 },
+  { id: "f1", name: "School", status: "Urgent", color: "var(--coral)", notes: "", items: fi(["Finish math homework", false], ["Study for history test", false], ["Submit lab report", true]) },
+  { id: "f2", name: "J.A.R.V.I.S build", status: "Active", color: "var(--cyan)", notes: "", items: fi(["Dashboard design", true], ["Vault with master password", true], ["Sign-in and sync", false], ["Voice assistant", false]) },
+  { id: "f3", name: "Applications", status: "Ongoing", color: "var(--purple)", notes: "", items: fi(["Shortlist programs", true], ["Draft personal essay", false]) },
+  { id: "f4", name: "Health & fitness", status: "Active", color: "#c7b2ff", notes: "", items: fi(["Plan weekly workouts", false]) },
 ];
 
 export default function Dashboard() {
@@ -41,7 +42,7 @@ export default function Dashboard() {
   const [todos, setTodos] = useStoredState("jarvis.todos", SEED_TODOS);
   const [events, setEvents] = useStoredState("jarvis.events", seedEvents(today));
   const [habits, setHabits] = useStoredState("jarvis.habits", SEED_HABITS);
-  const [folders, setFolders] = useStoredState("jarvis.folders", SEED_FOLDERS);
+  const [folders, setFolders] = useStoredState("jarvis.folders.v2", SEED_FOLDERS);
 
   const stats = {
     tasks: todos.filter((t) => !t.done).length,

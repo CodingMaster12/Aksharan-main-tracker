@@ -296,3 +296,63 @@ button { cursor: pointer; background: none; border: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Editing & vault ---------- */
+.inline-edit {
+  background: transparent; border: 1px solid transparent; border-radius: 0.5rem;
+  padding: 0.15rem 0.35rem; margin-left: -0.35rem; outline: none; min-width: 0; width: 100%;
+}
+.inline-edit:hover { border-color: var(--line); }
+.inline-edit:focus { border-color: var(--cyan); background: var(--field); }
+.todo.done .inline-edit { color: var(--muted); text-decoration: line-through; }
+.habit-head, .habit-row { grid-template-columns: 1fr repeat(7, 30px) 44px 18px; }
+.habit-row:hover .habit-del { opacity: 1; }
+.habit-del { padding: 0; }
+.event-title { font-weight: 500; font-size: 0.95rem; }
+
+.link-btn { font-size: 0.8rem; color: var(--cyan); padding: 0.1rem 0.2rem; }
+.link-btn:hover { text-decoration: underline; }
+.link-btn.danger { color: var(--coral-light); }
+.form-error { color: var(--coral-light); font-size: 0.85rem; }
+.pill-btn:disabled { opacity: 0.6; cursor: wait; }
+.vault-lock .field { max-width: 320px; }
+.field.compact { padding: 0.6rem 0.8rem; font-size: 0.9rem; }
+textarea.field { resize: vertical; font-family: inherit; }
+
+.tabs { display: flex; gap: 0.3rem; padding: 0.25rem; border-radius: 999px; background: var(--field); border: 1px solid var(--line); margin-bottom: 1rem; }
+.tab { flex: 1; padding: 0.45rem 0.6rem; border-radius: 999px; font-size: 0.82rem; color: var(--muted); transition: background 0.2s var(--ease), color 0.2s; }
+.tab.active { background: rgba(139, 92, 246, 0.35); color: var(--text); }
+.vault-scroll { max-height: 300px; overflow: auto; padding-right: 0.2rem; }
+.info-row { display: grid; grid-template-columns: 120px 1fr 18px; gap: 0.5rem; align-items: center; }
+.info-row:hover .todo-del { opacity: 1; }
+.info-label { background: transparent; border: none; outline: none; font-size: 0.8rem; color: var(--muted); }
+.info-label:focus { color: var(--text); }
+.vault-edit { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.8rem; border-radius: 0.9rem; background: var(--glass); border: 1px solid var(--line); }
+.vault-item .secret { font-family: ui-monospace, monospace; font-size: 0.82rem; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Folder panel ---------- */
+button.folder { text-align: left; cursor: pointer; }
+.status.muted { background: rgba(244, 241, 255, 0.08); color: var(--muted); }
+.overlay {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1.2rem;
+  background: rgba(10, 5, 40, 0.6); backdrop-filter: blur(6px); animation: fade 0.2s var(--ease);
+}
+.panel { width: min(620px, 100%); max-height: 90vh; overflow: auto; background: linear-gradient(180deg, #24157a, #1a0f5c); animation: rise 0.3s var(--ease); }
+.panel .card-head { gap: 0.8rem; }
+.panel-title { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 0.6rem; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; padding: 0.1rem 0.4rem; outline: none; }
+.panel-title:focus { border-color: var(--cyan); }
+.chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.status.unpicked { opacity: 0.45; }
+.status.picked { outline: 1px solid currentColor; }
+.swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; }
+.swatch.on { border-color: var(--text); }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@media (max-width: 760px) {
+  .habit-head, .habit-row { grid-template-columns: repeat(7, 1fr) 36px 16px; }
+  .habit-head span:first-child { display: none; }
+  .habit-row .habit-name { grid-column: 1 / -1; }
+  .habit-cell { width: 100%; height: auto; aspect-ratio: 1; max-width: 34px; justify-self: center; }
+  .info-row { grid-template-columns: 90px 1fr 18px; }
+  .tab { font-size: 0.75rem; }
+}
