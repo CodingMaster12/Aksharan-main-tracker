@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { OWNER_EMAIL, ownerFn, supabase } from "@/lib/supabase";
+import { signInWithTouchId, touchIdMessage, touchIdSupported } from "@/lib/passkey";
 import Dashboard from "./Dashboard";
 
 export default function AuthGate() {
@@ -59,7 +60,20 @@ function SignIn() {
     if (error) return fail(error.message.includes("Invalid") ? "Access denied. Wrong password." : error.message);
   };
 
-  const touch = () => { setScan(true); setTimeout(() => setScan(false), 1800); };
+  const [ok, setOk] = useState(false);
+  const touch = async () => {
+    if (scan || busy) return;
+    if (claimed === false) return fail("Set your password first. Touch ID can be added after you sign in.");
+    if (!touchIdSupported()) return fail("This browser doesn't support Touch ID.");
+    setError(""); setScan(true);
+    try {
+      await signInWithTouchId();
+      setOk(true); // the auth listener swaps in the dashboard
+    } catch (e) {
+      setScan(false);
+      fail(touchIdMessage(e));
+    }
+  };
   const setup = claimed === false;
 
   return (
@@ -75,7 +89,7 @@ function SignIn() {
         <div className="signin-row">
           <input className="field signin-field mono" type="password" autoFocus autoComplete={setup ? "new-password" : "current-password"}
             placeholder={setup ? "Choose a password" : "Password"} value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" />
-          <button type="button" className={`finger-btn ${scan ? "scan" : ""}`} onClick={touch} aria-label="Sign in with Touch ID (coming soon)" title="Touch ID (coming soon)">
+          <button type="button" className={`finger-btn ${scan ? "scan" : ""} ${ok ? "ok" : ""}`} onClick={touch} aria-label="Sign in with Touch ID" title="Sign in with Touch ID">
             <Fingerprint /><span className="finger-beam" />
           </button>
         </div>
@@ -85,7 +99,7 @@ function SignIn() {
         )}
 
         <div className="signin-msg mono" aria-live="polite">
-          {scan ? <span className="t-purple">TOUCH ID · COMING SOON</span> : error ? <span className="t-red">{error}</span> : claimed === null ? "CONNECTING…" : "\u00a0"}
+          {ok ? <span className="t-green">IDENTITY CONFIRMED</span> : scan ? <span className="t-purple">TOUCH THE SENSOR…</span> : error ? <span className="t-red">{error}</span> : claimed === null ? "CONNECTING…" : "\u00a0"}
         </div>
         <button className="pill-btn solid signin-go" disabled={busy || claimed === null}>
           {busy ? "Verifying…" : setup ? "Set password & enter" : "Enter"}

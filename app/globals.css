@@ -731,3 +731,20 @@ select.field { appearance: none; cursor: pointer; }
 .signout-btn { transition: transform 0.2s var(--spring), color 0.2s, border-color 0.2s; }
 .signout-btn:hover { transform: translateY(-1px); color: var(--red); border-color: rgba(255, 61, 94, 0.5); }
 @media (prefers-reduced-motion: reduce) { .so-ring, .so-core, .signin-card, .finger-btn.scan .finger-beam { animation: none !important; } }
+
+/* Touch ID */
+.touchid { display: flex; flex-direction: column; gap: 0.45rem; padding-top: 0.45rem; border-top: 1px dashed var(--line); }
+.touchid-btn {
+  padding: 0.5rem 0.6rem; border-radius: 8px; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+  border: 1px solid var(--purple); color: #fff; background: linear-gradient(180deg, rgba(155, 107, 255, 0.35), rgba(155, 107, 255, 0.15));
+  transition: transform 0.25s var(--spring), box-shadow 0.25s;
+}
+.touchid-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 0 18px rgba(155, 107, 255, 0.5); }
+.touchid-btn.busy { animation: pulseRing 1s infinite; cursor: wait; }
+.touchid-btn.subtle { border-color: var(--line-strong); background: none; color: var(--muted); }
+.touchid-btn.subtle:hover:not(:disabled) { color: var(--red); border-color: rgba(255, 61, 94, 0.5); box-shadow: none; }
+.touchid-msg { font-size: 0.68rem; letter-spacing: 0.04em; animation: viewIn 0.3s var(--ease); }
+.touchid-msg.ok { color: var(--green); }
+.touchid-msg.err { color: var(--red); }
+.finger-btn.scan .finger-beam { animation: beam 0.9s ease-in-out infinite; }
+.finger-btn.ok { color: var(--green); border-color: var(--green); box-shadow: 0 0 30px rgba(34, 240, 138, 0.6); transform: scale(1.08); }

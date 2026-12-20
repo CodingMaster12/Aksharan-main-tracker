@@ -9,6 +9,7 @@ import FoldersCard from "./FoldersCard";
 import ProjectsView from "./ProjectsView";
 import AppointmentsView, { countdown, KIND_COLOR } from "./AppointmentsView";
 import Jarvis from "./Jarvis";
+import TouchIdRow from "./TouchIdRow";
 import { Icon, IconName } from "./icons";
 import { dayKey } from "@/lib/useStoredState";
 import { useCloudTable, useSyncState } from "@/lib/useCloudTable";
@@ -140,6 +141,7 @@ export default function Dashboard() {
           <div className="sys-row"><span>CLOUD</span><span className={sync === "error" ? "warn-t" : "ok"}>{sync === "error" ? "ERROR" : "ONLINE"}</span></div>
           <div className="sys-row"><span>VAULT</span><span className={vaultSet ? "ok" : "warn-t"}>{vaultSet ? "ENCRYPTED" : "NOT SET"}</span></div>
           <div className="sys-row"><span>VOICE</span><span style={{ color: "var(--purple)" }}>STANDBY</span></div>
+          <TouchIdRow />
         </div>
       </aside>
 
