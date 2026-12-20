@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 import { Folder, FolderStatus, uid } from "@/lib/types";
 
 const STATUSES: FolderStatus[] = ["Active", "Urgent", "Ongoing", "Paused", "Done"];
-const STATUS_CLASS: Record<FolderStatus, string> = { Active: "", Urgent: "warn", Ongoing: "calm", Paused: "muted", Done: "calm" };
-const COLORS = ["var(--cyan)", "var(--purple)", "var(--coral)", "#c7b2ff"];
+const STATUS_CLASS: Record<FolderStatus, string> = { Active: "", Urgent: "warn", Ongoing: "calm", Paused: "muted", Done: "good" };
+const COLORS = ["#3da2ff", "#9b6bff", "#ff3d5e", "#22f08a"];
 const pct = (f: Folder) => (f.items.length ? Math.round((f.items.filter((i) => i.done).length / f.items.length) * 100) : 0);
 
 export default function FoldersCard({ folders, setFolders }: {
@@ -17,9 +17,9 @@ export default function FoldersCard({ folders, setFolders }: {
   const patch = (id: string, p: Partial<Folder>) => setFolders((all) => all.map((f) => (f.id === id ? { ...f, ...p } : f)));
 
   return (
-    <div className="card span-12" id="folders">
+    <div className="card" id="folders">
       <div className="card-head">
-        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--coral-light)" }} />Active folders</div>
+        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--red)" }} />Active folders</div>
         <form onSubmit={(e) => {
           e.preventDefault(); if (!name.trim()) return;
           const id = uid();
@@ -92,7 +92,7 @@ function FolderPanel({ folder, onClose, onChange, onDelete }: {
           setItems((i) => [...i, { id: uid(), text: text.trim(), done: false }]); setText("");
         }}>
           <input className="field" placeholder="Add an item to this folder…" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-          <button className="pill-btn coral" type="submit">Add</button>
+          <button className="pill-btn solid" type="submit">Add</button>
         </form>
         <ul className="todo-list">
           {folder.items.length === 0 && <li className="empty">Nothing in here yet.</li>}

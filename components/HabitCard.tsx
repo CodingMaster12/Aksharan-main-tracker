@@ -21,9 +21,9 @@ export default function HabitCard({ habits, setHabits }: {
     { ...h, log: h.log.includes(k) ? h.log.filter((x) => x !== k) : [...h.log, k] }));
 
   return (
-    <div className="card span-7" id="habits">
+    <div className="card" id="habits">
       <div className="card-head">
-        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Habit tracker</div>
+        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--blue-bright)" }} />Habit tracker</div>
         <span className="card-tag">Last 7 days</span>
       </div>
       <div className="habit-head">
@@ -41,7 +41,7 @@ export default function HabitCard({ habits, setHabits }: {
             const k = dayKey(d); const on = h.log.includes(k);
             return <button key={k} aria-label={`${h.name} ${k}`} className={`habit-cell ${on ? "on" : ""} ${k === todayK ? "today" : ""}`} onClick={() => toggle(h.id, k)} />;
           })}
-          <span className="streak">{streak(h.log)}🔥</span>
+          <span className="streak">{streak(h.log)}D</span>
           <button className="todo-del habit-del" aria-label={`Delete ${h.name}`} onClick={() => setHabits((all) => all.filter((x) => x.id !== h.id))}>×</button>
         </div>
       ))}

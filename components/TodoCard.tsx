@@ -10,9 +10,9 @@ export default function TodoCard({ todos, setTodos }: {
   const pct = todos.length ? Math.round((done / todos.length) * 100) : 0;
 
   return (
-    <div className="card span-4">
+    <div className="card">
       <div className="card-head">
-        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--coral)" }} />To-do</div>
+        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />To-do</div>
         <span style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
           <span className="card-tag">{done}/{todos.length} done</span>
           {done > 0 && <button className="link-btn" onClick={() => setTodos((all) => all.filter((x) => !x.done))}>Clear done</button>}
@@ -26,7 +26,7 @@ export default function TodoCard({ todos, setTodos }: {
         setText("");
       }}>
         <input className="field" placeholder="What needs doing?" value={text} onChange={(e) => setText(e.target.value)} />
-        <button className="pill-btn coral" type="submit">Add</button>
+        <button className="pill-btn solid" type="submit">Add</button>
       </form>
       <ul className="todo-list">
         {todos.length === 0 && <li className="empty">All clear.</li>}

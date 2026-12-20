@@ -25,7 +25,7 @@ function LockIcon() {
   );
 }
 
-export default function VaultCard() {
+export default function VaultCard({ onStatus }: { onStatus?: (exists: boolean) => void }) {
   const [blob, setBlob] = useState<VaultBlob | null | undefined>(undefined);
   const [session, setSession] = useState<{ key: CryptoKey; salt: Uint8Array } | null>(null);
   const [data, setData] = useState<VaultData | null>(null);
@@ -35,6 +35,7 @@ export default function VaultCard() {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<Tab>("info");
   const [confirmErase, setConfirmErase] = useState(false);
+  useEffect(() => { if (blob !== undefined) onStatus?.(!!blob); }, [blob, onStatus]);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -97,16 +98,16 @@ export default function VaultCard() {
 
   const head = (
     <div className="card-head">
-      <div className="card-title display"><span className="icon-dot" style={{ background: "#c7b2ff" }} />Private vault</div>
+      <div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Private vault</div>
       {session ? <button className="ghost-btn" onClick={lock}>Lock</button> : <span className="card-tag">{blob ? "Locked" : "Not set up"}</span>}
     </div>
   );
 
-  if (blob === undefined) return <div className="card span-5" id="vault">{head}</div>;
+  if (blob === undefined) return <div className="card" id="vault">{head}</div>;
 
   if (!session || !data) {
     return (
-      <div className="card span-5" id="vault">
+      <div className="card" id="vault">
         {head}
         <form className="vault-lock" onSubmit={blob ? unlock : create}>
           <LockIcon />
@@ -137,7 +138,7 @@ export default function VaultCard() {
   }
 
   return (
-    <div className="card span-5" id="vault">
+    <div className="card" id="vault">
       {head}
       <div className="tabs">
         {(["info", "logins", "notes"] as Tab[]).map((t) => (

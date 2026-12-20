@@ -4,7 +4,7 @@ import { dayKey } from "@/lib/useStoredState";
 import { CalEvent, uid } from "@/lib/types";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
-const COLORS = ["#22d3ee", "#8b5cf6", "#ff7a6b"];
+const COLORS = ["#3da2ff", "#9b6bff", "#22f08a"];
 
 export default function CalendarCard({ events, setEvents }: {
   events: CalEvent[]; setEvents: (fn: (e: CalEvent[]) => CalEvent[]) => void;
@@ -30,9 +30,9 @@ export default function CalendarCard({ events, setEvents }: {
   };
 
   return (
-    <div className="card span-8" id="calendar">
+    <div className="card" id="calendar">
       <div className="card-head">
-        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--cyan)" }} />Calendar</div>
+        <div className="card-title display"><span className="icon-dot" style={{ background: "var(--blue-bright)" }} />Calendar</div>
         <div className="cal-nav">
           <button aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>‹</button>
           <span className="cal-month" style={{ minWidth: 130, textAlign: "center" }}>
@@ -59,7 +59,7 @@ export default function CalendarCard({ events, setEvents }: {
           {dayEvents.length === 0 && <div className="empty">Nothing scheduled. Enjoy the space.</div>}
           {dayEvents.map((e) => (
             <div className="event" key={e.id}>
-              <div className="event-bar" style={{ background: e.color }} />
+              <div className="event-bar" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}` }} />
               <div>
                 <input className="inline-edit event-title" value={e.title} aria-label="Event title"
                   onChange={(ev) => setEvents((all) => all.map((x) => x.id === e.id ? { ...x, title: ev.target.value } : x))} />
