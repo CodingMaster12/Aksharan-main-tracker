@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deriveKey, newSalt, open as openVault, seal, VaultBlob } from "@/lib/crypto";
 import { uid } from "@/lib/types";
+import { supabase } from "@/lib/supabase";
 
 type Field = { id: string; label: string; value: string };
 type Login = { id: string; site: string; username: string; password: string; note: string };
 type Note = { id: string; title: string; body: string };
 type VaultData = { info: Field[]; logins: Login[]; notes: Note[] };
 
-const STORE = "jarvis.vault";
 const IDLE_MS = 5 * 60 * 1000;
 const EMPTY: VaultData = {
   info: ["Full name", "Date of birth", "Phone", "Email", "Address"].map((label) => ({ id: uid(), label, value: "" })),
@@ -39,21 +39,27 @@ export default function VaultCard({ onStatus }: { onStatus?: (exists: boolean) =
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const raw = localStorage.getItem(STORE);
-    setBlob(raw ? (JSON.parse(raw) as VaultBlob) : null);
+    supabase.from("vault").select("blob").maybeSingle().then(({ data, error }) => {
+      if (error) { setError("Couldn't load the vault. Check your connection."); return; }
+      setBlob(data ? (data.blob as VaultBlob) : null);
+    });
   }, []);
 
   const lock = useCallback(() => {
     setSession(null); setData(null); setPw(""); setPw2(""); setError("");
   }, []);
 
-  // Re-encrypt and save on every change while unlocked.
+  // Re-encrypt and save shortly after each change while unlocked.
+  // Only the encrypted blob is ever sent to the cloud.
   useEffect(() => {
     if (!session || !data) return;
-    seal(session.key, session.salt, data).then((b) => {
-      localStorage.setItem(STORE, JSON.stringify(b));
-      setBlob(b);
-    });
+    const t = setTimeout(async () => {
+      const b = await seal(session.key, session.salt, data);
+      const { error } = await supabase.from("vault").upsert({ blob: b }, { onConflict: "user_id" });
+      if (error) setError("Couldn't save the vault. Your last change may not be stored.");
+      else setBlob(b);
+    }, 400);
+    return () => clearTimeout(t);
   }, [data, session]);
 
   // Auto-lock after 5 minutes without activity.
@@ -89,8 +95,9 @@ export default function VaultCard({ onStatus }: { onStatus?: (exists: boolean) =
     setBusy(false);
   };
 
-  const erase = () => {
-    localStorage.removeItem(STORE);
+  const erase = async () => {
+    const { data: u } = await supabase.auth.getUser();
+    if (u.user) await supabase.from("vault").delete().eq("user_id", u.user.id);
     setBlob(null); setConfirmErase(false); lock();
   };
 
@@ -152,7 +159,7 @@ export default function VaultCard({ onStatus }: { onStatus?: (exists: boolean) =
         {tab === "logins" && <LoginsTab data={data} update={update} />}
         {tab === "notes" && <NotesTab data={data} update={update} />}
       </div>
-      <p className="vault-note" style={{ marginTop: "0.8rem" }}>Saved encrypted on this device. Locks after 5 minutes idle.</p>
+      <p className="vault-note" style={{ marginTop: "0.8rem" }}>Encrypted in your browser, then saved to the cloud. Locks after 5 minutes idle.</p>
     </div>
   );
 }

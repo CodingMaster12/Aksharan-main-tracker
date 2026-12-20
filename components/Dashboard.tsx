@@ -10,9 +10,10 @@ import ProjectsView from "./ProjectsView";
 import AppointmentsView, { countdown, KIND_COLOR } from "./AppointmentsView";
 import Jarvis from "./Jarvis";
 import { Icon, IconName } from "./icons";
-import { dayKey, useStoredState } from "@/lib/useStoredState";
+import { dayKey } from "@/lib/useStoredState";
+import { useCloudTable, useSyncState } from "@/lib/useCloudTable";
+import { supabase } from "@/lib/supabase";
 import { Appointment, CalEvent, Folder, Habit, Project, Todo } from "@/lib/types";
-import { SEED_FOLDERS, SEED_TODOS, seedAppointments, seedEvents, seedHabits, seedProjects } from "@/lib/seed";
 
 type TabId = "home" | "calendar" | "appointments" | "tasks" | "habits" | "projects" | "folders" | "vault";
 type Tab = { id: TabId; label: string; icon: IconName; title: string; color: string };
@@ -48,16 +49,18 @@ export default function Dashboard() {
   const [now, setNow] = useState(new Date());
   const [vaultSet, setVaultSet] = useState(false);
   const [selectedDay, setSelectedDay] = useState(dayKey(new Date()));
-  const [todos, setTodos] = useStoredState<Todo[]>("jarvis.todos.v3", SEED_TODOS);
-  const [events, setEvents] = useStoredState<CalEvent[]>("jarvis.events.v3", seedEvents());
-  const [habits, setHabits] = useStoredState<Habit[]>("jarvis.habits.v3", seedHabits());
-  const [folders, setFolders] = useStoredState<Folder[]>("jarvis.folders.v3", SEED_FOLDERS);
-  const [projects, setProjects] = useStoredState<Project[]>("jarvis.projects", seedProjects());
-  const [appointments, setAppointments] = useStoredState<Appointment[]>("jarvis.appointments", seedAppointments());
+  const [todos, setTodos, l1] = useCloudTable<Todo>("todos");
+  const [events, setEvents, l2] = useCloudTable<CalEvent>("events");
+  const [habits, setHabits, l3] = useCloudTable<Habit>("habits");
+  const [folders, setFolders, l4] = useCloudTable<Folder>("folders");
+  const [projects, setProjects, l5] = useCloudTable<Project>("projects");
+  const [appointments, setAppointments, l6] = useCloudTable<Appointment>("appointments");
+  const ready = l1 && l2 && l3 && l4 && l5 && l6;
+  const sync = useSyncState();
 
   useEffect(() => {
     setMounted(true);
-    setVaultSet(!!localStorage.getItem("jarvis.vault"));
+    supabase.from("vault").select("user_id").maybeSingle().then(({ data }) => setVaultSet(!!data));
     const fromHash = () => {
       const h = window.location.hash.slice(1) as TabId;
       setTab(TABS.some((t) => t.id === h) ? h : "home");
@@ -106,10 +109,10 @@ export default function Dashboard() {
     { id: "habits", big: `${habitsDone}/${habits.length}`, sub: `logged today · best streak ${bestStreak}d`, bar: pct(habitsDone, habits.length) },
     { id: "projects", big: `${projects.length}`, sub: latestProject ? `saved · latest: ${latestProject.name}` : "saved" },
     { id: "folders", big: `${activeFolders.length}`, sub: "active folders" },
-    { id: "vault", big: vaultSet ? "LOCKED" : "SET UP", sub: vaultSet ? "encrypted on this device" : "create your master password" },
+    { id: "vault", big: vaultSet ? "LOCKED" : "SET UP", sub: vaultSet ? "encrypted, saved to the cloud" : "create your master password" },
   ];
 
-  if (!mounted) return <div className="app" />;
+  if (!mounted || !ready) return <BootScreen />;
 
   return (
     <div className="app">
@@ -134,7 +137,7 @@ export default function Dashboard() {
           ))}
         </nav>
         <div className="side-foot mono">
-          <div className="sys-row"><span>SYSTEM</span><span className="ok">ONLINE</span></div>
+          <div className="sys-row"><span>CLOUD</span><span className={sync === "error" ? "warn-t" : "ok"}>{sync === "error" ? "ERROR" : "ONLINE"}</span></div>
           <div className="sys-row"><span>VAULT</span><span className={vaultSet ? "ok" : "warn-t"}>{vaultSet ? "ENCRYPTED" : "NOT SET"}</span></div>
           <div className="sys-row"><span>VOICE</span><span style={{ color: "var(--purple)" }}>STANDBY</span></div>
         </div>
@@ -147,9 +150,10 @@ export default function Dashboard() {
             <h1 className="page-title display grad-text">{current.title}</h1>
           </div>
           <div className="top-right">
-            <span className="chip mono"><span className="dot" /> SECURE SESSION</span>
+            <span className={`chip mono sync-${sync}`} title="Cloud save status"><span className="dot" /> {sync === "saving" ? "SAVING…" : sync === "error" ? "SAVE FAILED" : "SYNCED"}</span>
             <span className="chip mono">{now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · {now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
             <button className="mic-btn" aria-label="Voice control (coming soon)" title="Voice control coming soon"><Icon name="mic" /></button>
+            <button className="ghost-btn signout-btn" onClick={() => supabase.auth.signOut()} title="Sign out">Sign out</button>
           </div>
         </header>
 
@@ -236,7 +240,7 @@ export default function Dashboard() {
               <section className="card c-12">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--blue-bright)" }} />System log</div><span className="card-tag">LIVE</span></div>
                 <div className="log">
-                  <div><span className="ts">{fmtTime(`${now.getHours()}:${now.getMinutes()}`)}</span><span className="ok">●</span> Session verified</div>
+                  <div><span className="ts">{fmtTime(`${now.getHours()}:${now.getMinutes()}`)}</span><span className="ok">●</span> Signed in · cloud sync active</div>
                   <div><span className="ts">--:--</span><span style={{ color: "var(--blue-bright)" }}>●</span> {events.length} events and {appointments.length} appointments synced to calendar</div>
                   <div><span className="ts">--:--</span><span style={{ color: "var(--purple)" }}>●</span> {projects.length} projects indexed · voice module on standby</div>
                   <div><span className="ts">--:--</span><span className={vaultSet ? "ok" : "warn-t"}>●</span> Vault {vaultSet ? "encrypted and locked" : "awaiting master password"}</div>
@@ -316,8 +320,8 @@ export default function Dashboard() {
                 <div className="spec"><span>Key derivation</span><span>PBKDF2 · 310,000 rounds</span></div>
                 <div className="spec"><span>Password stored</span><span className="t-red">NEVER</span></div>
                 <div className="spec"><span>Auto-lock</span><span>5 MIN IDLE</span></div>
-                <div className="spec"><span>Location</span><span>THIS DEVICE</span></div>
-                <p className="vault-note" style={{ marginTop: "1rem" }}>Your master password unlocks the vault on this device. It can&apos;t be recovered, so store it somewhere safe.</p>
+                <div className="spec"><span>Stored as</span><span>ENCRYPTED BLOB ONLY</span></div>
+                <p className="vault-note" style={{ marginTop: "1rem" }}>Your master password unlocks the vault and never leaves this browser. The cloud only holds scrambled data, so if you forget the password nobody can recover it. Store it somewhere safe.</p>
               </section>
             </div>
           )}
@@ -371,6 +375,15 @@ function WeekBars({ habits }: { habits: Habit[] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function BootScreen() {
+  return (
+    <div className="boot">
+      <div className="boot-ring" />
+      <div className="boot-text mono">LOADING YOUR DATA…</div>
     </div>
   );
 }
