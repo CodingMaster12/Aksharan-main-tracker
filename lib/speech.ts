@@ -97,3 +97,68 @@ export function speak(text: string): Promise<void> {
   });
 }
 export const stopSpeaking = () => { if (canSpeak()) window.speechSynthesis.cancel(); };
+
+// ---- Hands-free commands: keep listening until you say "period" ----
+const END_WORD = /(?:[\s,]*\b(?:period|full stop)\b|\s*\.)\s*$/i;
+export type CommandHandlers = {
+  onText: (text: string) => void;
+  onDone: (command: string) => void;
+  onError?: (message: string) => void;
+};
+
+/**
+ * Listen across pauses and restarts until the speaker ends with "period"
+ * (or "full stop"). Falls back to running the command after `quietMs` of
+ * silence, and gives up with "" if nothing is said within `idleMs`.
+ * Returns a function that stops listening and runs what was heard so far.
+ */
+export function listenForCommand({ onText, onDone, onError }: CommandHandlers, quietMs = 8000, idleMs = 15000) {
+  const Ctor = recognitionCtor();
+  if (!Ctor) { onError?.("This browser can't listen. Use Safari or Chrome."); onDone(""); return () => {}; }
+  let committed = "";      // text from finished recognition sessions
+  let live = "";           // text from the current session
+  let finished = false;
+  let rec: Rec | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const text = () => (committed + " " + live).replace(/\s+/g, " ").trim();
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (timer) clearTimeout(timer);
+    try { rec?.abort(); } catch { /* already stopped */ }
+    onDone(text().replace(END_WORD, "").trim());
+  };
+  const arm = () => { if (timer) clearTimeout(timer); timer = setTimeout(finish, text() ? quietMs : idleMs); };
+  const start = () => {
+    if (finished) return;
+    const r = new Ctor();
+    rec = r;
+    r.lang = navigator.language || "en-US";
+    r.continuous = true;
+    r.interimResults = true;
+    let sessionFinal = "";
+    r.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) sessionFinal += " " + res[0].transcript; else interim += " " + res[0].transcript;
+      }
+      live = sessionFinal + " " + interim;
+      const t = text();
+      onText(t.replace(END_WORD, "").trim());
+      arm();
+      if (END_WORD.test(t)) finish();
+    };
+    r.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      onError?.(ERRORS[e.error] ?? `Speech error: ${e.error}`);
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") finish();
+    };
+    // Browsers end recognition on their own after a while: keep going.
+    r.onend = () => { committed = text(); live = ""; if (!finished) setTimeout(start, 120); };
+    try { r.start(); } catch { setTimeout(start, 300); }
+  };
+  arm();
+  start();
+  return finish;
+}
