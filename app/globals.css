@@ -824,9 +824,7 @@ select.field { appearance: none; cursor: pointer; }
 .jv-frame span:nth-child(4) { bottom: 14px; right: 14px; border-left: 0; border-top: 0; }
 @keyframes frameIn { from { opacity: 0; transform: scale(1.4); } }
 .jv.hud::before { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 55%, transparent), inset 0 0 60px color-mix(in srgb, var(--c) 30%, transparent); animation: hudGlow 2s ease-in-out infinite; }
-.jv.hud::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--c), transparent); box-shadow: 0 0 16px var(--c); animation: scan 2.6s linear infinite; }
 @keyframes hudGlow { 50% { opacity: 0.55; } }
-@keyframes scan { from { top: 0; } to { top: 100%; } }
 .jv-stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem; padding: 4rem 1.5rem 2rem; }
 .jv-top { position: absolute; top: 28px; left: 84px; right: 84px; display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; letter-spacing: 0.18em; color: var(--text-soft); }
 .jv-top > span:first-child { display: flex; gap: 0.5rem; align-items: center; }
