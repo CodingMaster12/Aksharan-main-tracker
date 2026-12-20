@@ -1,25 +1,32 @@
 "use client";
 import { useEffect, useState } from "react";
 import CalendarCard from "./CalendarCard";
-import TodoCard from "./TodoCard";
-import HabitCard from "./HabitCard";
+import DayBreakdown from "./DayBreakdown";
+import TodoCard, { SCOPES } from "./TodoCard";
+import HabitCard, { streak } from "./HabitCard";
 import VaultCard from "./VaultCard";
 import FoldersCard from "./FoldersCard";
+import ProjectsView from "./ProjectsView";
+import AppointmentsView, { countdown, KIND_COLOR } from "./AppointmentsView";
 import Jarvis from "./Jarvis";
 import { Icon, IconName } from "./icons";
 import { dayKey, useStoredState } from "@/lib/useStoredState";
-import { CalEvent, Folder, Habit, Todo } from "@/lib/types";
-import { SEED_FOLDERS, SEED_TODOS, seedEvents, seedHabits } from "@/lib/seed";
+import { Appointment, CalEvent, Folder, Habit, Project, Todo } from "@/lib/types";
+import { SEED_FOLDERS, SEED_TODOS, seedAppointments, seedEvents, seedHabits, seedProjects } from "@/lib/seed";
 
-type TabId = "home" | "calendar" | "tasks" | "habits" | "vault" | "folders";
-const TABS: { id: TabId; label: string; icon: IconName; title: string }[] = [
-  { id: "home", label: "Home", icon: "home", title: "Command center" },
-  { id: "calendar", label: "Calendar", icon: "calendar", title: "Calendar" },
-  { id: "tasks", label: "To-do", icon: "tasks", title: "To-do list" },
-  { id: "habits", label: "Habits", icon: "habits", title: "Habit tracker" },
-  { id: "vault", label: "Vault", icon: "vault", title: "Private vault" },
-  { id: "folders", label: "Folders", icon: "folders", title: "Active folders" },
+type TabId = "home" | "calendar" | "appointments" | "tasks" | "habits" | "projects" | "folders" | "vault";
+type Tab = { id: TabId; label: string; icon: IconName; title: string; color: string };
+const TABS: Tab[] = [
+  { id: "home", label: "Home", icon: "home", title: "Command center", color: "#3da2ff" },
+  { id: "calendar", label: "Calendar", icon: "calendar", title: "Calendar", color: "#3da2ff" },
+  { id: "appointments", label: "Appointments", icon: "appointments", title: "Appointments", color: "#ff3d5e" },
+  { id: "tasks", label: "To-do", icon: "tasks", title: "To-do list", color: "#22f08a" },
+  { id: "habits", label: "Habits", icon: "habits", title: "Habit tracker", color: "#3da2ff" },
+  { id: "projects", label: "Projects", icon: "projects", title: "Projects", color: "#9b6bff" },
+  { id: "folders", label: "Folders", icon: "folders", title: "Active folders", color: "#ff3d5e" },
+  { id: "vault", label: "Vault", icon: "vault", title: "Private vault", color: "#9b6bff" },
 ];
+const MOBILE_MAIN: TabId[] = ["home", "calendar", "tasks", "habits"];
 
 function greeting(h: number) {
   if (h < 5) return "Up late";
@@ -37,51 +44,90 @@ const fmtTime = (t: string) => {
 export default function Dashboard() {
   const [mounted, setMounted] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [now, setNow] = useState(new Date());
   const [vaultSet, setVaultSet] = useState(false);
-  const [todos, setTodos] = useStoredState<Todo[]>("jarvis.todos.v2", SEED_TODOS);
-  const [events, setEvents] = useStoredState<CalEvent[]>("jarvis.events.v2", seedEvents());
-  const [habits, setHabits] = useStoredState<Habit[]>("jarvis.habits.v2", seedHabits());
+  const [selectedDay, setSelectedDay] = useState(dayKey(new Date()));
+  const [todos, setTodos] = useStoredState<Todo[]>("jarvis.todos.v3", SEED_TODOS);
+  const [events, setEvents] = useStoredState<CalEvent[]>("jarvis.events.v3", seedEvents());
+  const [habits, setHabits] = useStoredState<Habit[]>("jarvis.habits.v3", seedHabits());
   const [folders, setFolders] = useStoredState<Folder[]>("jarvis.folders.v3", SEED_FOLDERS);
+  const [projects, setProjects] = useStoredState<Project[]>("jarvis.projects", seedProjects());
+  const [appointments, setAppointments] = useStoredState<Appointment[]>("jarvis.appointments", seedAppointments());
 
   useEffect(() => {
     setMounted(true);
     setVaultSet(!!localStorage.getItem("jarvis.vault"));
     const fromHash = () => {
       const h = window.location.hash.slice(1) as TabId;
-      if (TABS.some((t) => t.id === h)) setTab(h);
+      setTab(TABS.some((t) => t.id === h) ? h : "home");
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
+    // Background colour drifts as you scroll.
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      document.documentElement.style.setProperty("--scroll", String(max > 0 ? Math.min(1, window.scrollY / max) : 0));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
     const t = setInterval(() => setNow(new Date()), 30_000);
-    return () => { window.removeEventListener("hashchange", fromHash); clearInterval(t); };
+    return () => { window.removeEventListener("hashchange", fromHash); window.removeEventListener("scroll", onScroll); clearInterval(t); };
   }, []);
+  useEffect(() => { window.dispatchEvent(new Event("scroll")); }, [tab]);
 
-  const go = (id: TabId) => { window.location.hash = id; setTab(id); window.scrollTo({ top: 0 }); };
+  const go = (id: TabId) => {
+    if (window.location.hash !== `#${id}`) window.location.hash = id;
+    setTab(id); setMoreOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const today = dayKey(now);
+  const daily = todos.filter((t) => t.scope === "daily");
+  const dailyDone = daily.filter((t) => t.done).length;
   const openTodos = todos.filter((t) => !t.done);
   const todayEvents = events.filter((e) => e.date === today).sort((a, b) => a.time.localeCompare(b.time));
   const habitsDone = habits.filter((h) => h.log.includes(today)).length;
+  const bestStreak = Math.max(0, ...habits.map((h) => streak(h.log)));
   const activeFolders = folders.filter((f) => f.status !== "Done");
+  const upcomingAppts = appointments.filter((a) => a.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const todayAppts = upcomingAppts.filter((a) => a.date === today);
+  const latestProject = [...projects].sort((a, b) => b.addedAt.localeCompare(a.addedAt))[0];
   const current = TABS.find((t) => t.id === tab)!;
-  const counts: Partial<Record<TabId, number>> = { tasks: openTodos.length, calendar: todayEvents.length, folders: activeFolders.length };
+  const counts: Partial<Record<TabId, number>> = {
+    tasks: openTodos.length, calendar: todayEvents.length, folders: activeFolders.length,
+    appointments: upcomingAppts.length, projects: projects.length,
+  };
+
+  // Big tiles on the home page, one per section.
+  const tiles: { id: TabId; big: string; sub: string; bar?: number }[] = [
+    { id: "calendar", big: `${todayEvents.length}`, sub: todayEvents[0] ? `events today · next: ${todayEvents[0].title}` : "events today" },
+    { id: "appointments", big: `${upcomingAppts.length}`, sub: upcomingAppts[0] ? `upcoming · ${upcomingAppts[0].title} ${countdown(upcomingAppts[0], now)}` : "upcoming" },
+    { id: "tasks", big: `${dailyDone}/${daily.length}`, sub: "daily tasks done", bar: pct(dailyDone, daily.length) },
+    { id: "habits", big: `${habitsDone}/${habits.length}`, sub: `logged today · best streak ${bestStreak}d`, bar: pct(habitsDone, habits.length) },
+    { id: "projects", big: `${projects.length}`, sub: latestProject ? `saved · latest: ${latestProject.name}` : "saved" },
+    { id: "folders", big: `${activeFolders.length}`, sub: "active folders" },
+    { id: "vault", big: vaultSet ? "LOCKED" : "SET UP", sub: vaultSet ? "encrypted on this device" : "create your master password" },
+  ];
 
   if (!mounted) return <div className="app" />;
 
   return (
     <div className="app">
+      <div className="scroll-glow" aria-hidden />
+      <div className="scroll-meter" aria-hidden />
+
       <aside className="sidebar">
-        <div className="brand">
+        <button className="brand" onClick={() => go("home")}>
           <div className="brand-mark"><span /></div>
-          <div>
+          <div style={{ textAlign: "left" }}>
             <div className="brand-name display">J.A.R.V.I.S</div>
             <div className="brand-sub mono">CENTRAL PLANNER</div>
           </div>
-        </div>
+        </button>
         <div className="side-label mono">NAVIGATION</div>
         <nav className="side-nav">
           {TABS.map((t) => (
-            <button key={t.id} className={`side-link ${tab === t.id ? "active" : ""}`} onClick={() => go(t.id)}>
+            <button key={t.id} className={`side-link ${tab === t.id ? "active" : ""}`} style={{ ["--c" as string]: t.color }} onClick={() => go(t.id)}>
               <Icon name={t.icon} /> {t.label}
               {counts[t.id] ? <span className="count mono">{counts[t.id]}</span> : null}
             </button>
@@ -98,7 +144,7 @@ export default function Dashboard() {
         <header className="topbar">
           <div>
             <div className="crumb mono">J.A.R.V.I.S // {current.label.toUpperCase()}</div>
-            <h1 className="page-title display">{current.title}</h1>
+            <h1 className="page-title display grad-text">{current.title}</h1>
           </div>
           <div className="top-right">
             <span className="chip mono"><span className="dot" /> SECURE SESSION</span>
@@ -113,41 +159,58 @@ export default function Dashboard() {
               <section className="card hero">
                 <div>
                   <div className="eyebrow">{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</div>
-                  <h1 className="display">{greeting(now.getHours())}.<br /><span className="accent">All systems ready.</span></h1>
+                  <h1 className="display">{greeting(now.getHours())}.<br /><span className="accent grad-text">All systems ready.</span></h1>
                   <p className="lead">
-                    You have {openTodos.length} open tasks, {todayEvents.length} events today and {habits.length - habitsDone} habits left to log.
-                    Voice control is coming soon.
+                    {daily.length - dailyDone} daily tasks left, {todayEvents.length} events and {todayAppts.length} appointment{todayAppts.length === 1 ? "" : "s"} today,
+                    and {habits.length - habitsDone} habits to log. Voice control is coming soon.
                   </p>
                   <div className="hero-actions">
-                    <button className="pill-btn solid" onClick={() => go("tasks")}>Open to-do list</button>
-                    <button className="ghost-btn" style={{ padding: "0.65rem 1.1rem" }} onClick={() => go("calendar")}>View calendar</button>
+                    <button className="pill-btn solid" onClick={() => go("tasks")}>Today&apos;s tasks</button>
+                    <button className="ghost-btn lg" onClick={() => go("calendar")}>Day breakdown</button>
                   </div>
                 </div>
                 <Jarvis />
               </section>
 
-              <div className="card stat c-3"><div className="stat-label">OPEN TASKS</div><div className="stat-num display t-blue">{openTodos.length}</div><div className="stat-sub">{todos.length - openTodos.length} completed</div></div>
-              <div className="card stat c-3"><div className="stat-label">HABITS TODAY</div><div className="stat-num display t-green">{habitsDone}/{habits.length}</div><div className="stat-sub">{pct(habitsDone, habits.length)}% logged</div></div>
-              <div className="card stat c-3"><div className="stat-label">EVENTS TODAY</div><div className="stat-num display t-purple">{todayEvents.length}</div><div className="stat-sub">{todayEvents[0] ? `Next: ${todayEvents[0].title}` : "Clear schedule"}</div></div>
-              <div className="card stat c-3"><div className="stat-label">VAULT</div><div className={`stat-num display ${vaultSet ? "t-green" : "t-red"}`}>{vaultSet ? "LOCKED" : "NOT SET"}</div><div className="stat-sub">AES-256 encryption</div></div>
+              <div className="tiles c-12">
+                {tiles.map((t, i) => {
+                  const meta = TABS.find((x) => x.id === t.id)!;
+                  return (
+                    <button key={t.id} className="tile" style={{ ["--c" as string]: meta.color, animationDelay: `${i * 60}ms` }} onClick={() => go(t.id)}>
+                      <span className="tile-glow" />
+                      <span className="tile-top">
+                        <span className="tile-icon"><Icon name={meta.icon} size={22} /></span>
+                        <span className="tile-arrow"><Icon name="arrow" size={16} /></span>
+                      </span>
+                      <span className="tile-label mono">{meta.label.toUpperCase()}</span>
+                      <span className="tile-big display">{t.big}</span>
+                      <span className="tile-sub">{t.sub}</span>
+                      {t.bar !== undefined && <span className="progress"><span style={{ width: `${t.bar}%` }} /></span>}
+                    </button>
+                  );
+                })}
+              </div>
 
               <section className="card c-4">
-                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Today</div><button className="link-btn" onClick={() => go("calendar")}>Calendar →</button></div>
+                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Today</div><button className="link-btn" onClick={() => go("calendar")}>Breakdown →</button></div>
                 <ul className="mini-list">
-                  {todayEvents.length === 0 && <li className="empty">Nothing scheduled.</li>}
-                  {todayEvents.map((e) => (
-                    <li className="mini-row" key={e.id}><span className="dot" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}` }} />{e.title}<span className="meta">{fmtTime(e.time)}</span></li>
-                  ))}
+                  {todayEvents.length === 0 && todayAppts.length === 0 && <li className="empty">Nothing scheduled.</li>}
+                  {[...todayEvents.map((e) => ({ id: e.id, t: e.time, title: e.title, c: e.color })),
+                    ...todayAppts.map((a) => ({ id: a.id, t: a.time, title: a.title, c: KIND_COLOR[a.kind] }))]
+                    .sort((a, b) => a.t.localeCompare(b.t))
+                    .map((e) => (
+                      <li className="mini-row" key={e.id}><span className="dot" style={{ background: e.c, boxShadow: `0 0 8px ${e.c}` }} />{e.title}<span className="meta">{fmtTime(e.t)}</span></li>
+                    ))}
                 </ul>
               </section>
 
               <section className="card c-4">
-                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--blue-bright)" }} />Priority tasks</div><button className="link-btn" onClick={() => go("tasks")}>All →</button></div>
+                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />Daily tasks</div><button className="link-btn" onClick={() => go("tasks")}>All →</button></div>
                 <ul className="mini-list">
-                  {openTodos.length === 0 && <li className="empty">All clear.</li>}
-                  {openTodos.slice(0, 4).map((t) => (
-                    <li className="mini-row" key={t.id}>
-                      <button className="check" aria-label="Complete" onClick={() => setTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done: true } : x)))} />
+                  {daily.length === 0 && <li className="empty">No daily tasks.</li>}
+                  {daily.slice(0, 5).map((t) => (
+                    <li className={`mini-row ${t.done ? "struck" : ""}`} key={t.id}>
+                      <button className={`check ${t.done ? "on" : ""}`} aria-label="Toggle" onClick={() => setTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)))}>{t.done && "✓"}</button>
                       {t.text}
                     </li>
                   ))}
@@ -155,7 +218,7 @@ export default function Dashboard() {
               </section>
 
               <section className="card c-4">
-                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />Habits today</div><button className="link-btn" onClick={() => go("habits")}>Tracker →</button></div>
+                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--blue-bright)" }} />Habits today</div><button className="link-btn" onClick={() => go("habits")}>Tracker →</button></div>
                 <ul className="mini-list">
                   {habits.map((h) => {
                     const on = h.log.includes(today);
@@ -163,37 +226,20 @@ export default function Dashboard() {
                       <li className="mini-row" key={h.id}>
                         <button className={`check ${on ? "on" : ""}`} aria-label={`Log ${h.name}`}
                           onClick={() => setHabits((all) => all.map((x) => x.id !== h.id ? x : { ...x, log: on ? x.log.filter((d) => d !== today) : [...x.log, today] }))}>{on && "✓"}</button>
-                        {h.name}
+                        {h.name}<span className="meta">{streak(h.log)}D</span>
                       </li>
                     );
                   })}
                 </ul>
               </section>
 
-              <section className="card c-7">
-                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--red)" }} />Active folders</div><button className="link-btn" onClick={() => go("folders")}>Folders →</button></div>
-                <ul className="mini-list">
-                  {activeFolders.slice(0, 4).map((f) => {
-                    const p = pct(f.items.filter((i) => i.done).length, f.items.length);
-                    return (
-                      <li className="mini-row" key={f.id} style={{ flexWrap: "wrap" }}>
-                        <span className="dot" style={{ background: f.color, boxShadow: `0 0 8px ${f.color}` }} />{f.name}
-                        <span className="meta">{p}%</span>
-                        <div className="progress" style={{ width: "100%" }}><div style={{ width: `${p}%` }} /></div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-
-              <section className="card c-5">
+              <section className="card c-12">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--blue-bright)" }} />System log</div><span className="card-tag">LIVE</span></div>
                 <div className="log">
                   <div><span className="ts">{fmtTime(`${now.getHours()}:${now.getMinutes()}`)}</span><span className="ok">●</span> Session verified</div>
-                  <div><span className="ts">--:--</span><span style={{ color: "var(--blue-bright)" }}>●</span> {events.length} events synced to calendar</div>
-                  <div><span className="ts">--:--</span><span style={{ color: "var(--purple)" }}>●</span> Voice module on standby</div>
+                  <div><span className="ts">--:--</span><span style={{ color: "var(--blue-bright)" }}>●</span> {events.length} events and {appointments.length} appointments synced to calendar</div>
+                  <div><span className="ts">--:--</span><span style={{ color: "var(--purple)" }}>●</span> {projects.length} projects indexed · voice module on standby</div>
                   <div><span className="ts">--:--</span><span className={vaultSet ? "ok" : "warn-t"}>●</span> Vault {vaultSet ? "encrypted and locked" : "awaiting master password"}</div>
-                  <div><span className="ts">--:--</span><span className="ok">●</span> {habitsDone} of {habits.length} habits logged today</div>
                 </div>
               </section>
             </div>
@@ -201,32 +247,48 @@ export default function Dashboard() {
 
           {tab === "calendar" && (
             <div className="grid">
-              <div className="c-8"><CalendarCard events={events} setEvents={setEvents} /></div>
+              <div className="c-8"><CalendarCard events={events} setEvents={setEvents} appointments={appointments} selected={selectedDay} setSelected={setSelectedDay} /></div>
               <section className="card c-4">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Next 7 days</div></div>
                 <ul className="mini-list">
-                  {events.filter((e) => e.date >= today && e.date <= dayKey(new Date(now.getTime() + 7 * 864e5)))
+                  {[...events.map((e) => ({ id: e.id, date: e.date, time: e.time, title: e.title, c: e.color })),
+                    ...appointments.map((a) => ({ id: a.id, date: a.date, time: a.time, title: a.title, c: KIND_COLOR[a.kind] }))]
+                    .filter((e) => e.date >= today && e.date <= dayKey(new Date(now.getTime() + 7 * 864e5)))
                     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
                     .map((e) => (
-                      <li className="mini-row" key={e.id}>
-                        <span className="dot" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}` }} />{e.title}
-                        <span className="meta">{new Date(e.date + "T00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" })} · {fmtTime(e.time)}</span>
+                      <li key={e.id}>
+                        <button className="mini-row clickable" onClick={() => setSelectedDay(e.date)}>
+                          <span className="dot" style={{ background: e.c, boxShadow: `0 0 8px ${e.c}` }} />{e.title}
+                          <span className="meta">{new Date(e.date + "T00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" })} · {fmtTime(e.time)}</span>
+                        </button>
                       </li>
                     ))}
                 </ul>
               </section>
+              <div className="c-12">
+                <DayBreakdown date={selectedDay} setDate={setSelectedDay} events={events} appointments={appointments} todos={todos} habits={habits} setHabits={setHabits} />
+              </div>
             </div>
           )}
+
+          {tab === "appointments" && <AppointmentsView appointments={appointments} setAppointments={setAppointments} />}
 
           {tab === "tasks" && (
             <div className="grid">
               <div className="c-8"><TodoCard todos={todos} setTodos={setTodos} /></div>
               <section className="card c-4">
-                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />Progress</div></div>
-                <ProgressRing value={pct(todos.length - openTodos.length, todos.length)} />
-                <div className="spec"><span>Open</span><span className="t-blue">{openTodos.length}</span></div>
-                <div className="spec"><span>Completed</span><span className="t-green">{todos.length - openTodos.length}</span></div>
-                <div className="spec"><span>Total</span><span>{todos.length}</span></div>
+                <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />Overview</div></div>
+                {SCOPES.map((s) => {
+                  const list = todos.filter((t) => t.scope === s.id);
+                  return (
+                    <div className="scope-row" key={s.id} style={{ ["--c" as string]: s.color }}>
+                      <span className="scope-name">{s.label}<span className="folder-meta"> · {s.hint}</span></span>
+                      <span className="mono">{list.filter((t) => !t.done).length} open</span>
+                    </div>
+                  );
+                })}
+                <div className="spec" style={{ marginTop: "0.6rem" }}><span>Completed overall</span><span className="t-green">{todos.length - openTodos.length}</span></div>
+                <div className="spec"><span>Total tasks</span><span>{todos.length}</span></div>
               </section>
             </div>
           )}
@@ -238,10 +300,12 @@ export default function Dashboard() {
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />This week</div><span className="card-tag">COMPLETION</span></div>
                 <WeekBars habits={habits} />
                 <div className="spec" style={{ marginTop: "0.8rem" }}><span>Logged today</span><span className="t-green">{habitsDone}/{habits.length}</span></div>
-                <div className="spec"><span>Best habit</span><span>{[...habits].sort((a, b) => b.log.length - a.log.length)[0]?.name ?? "—"}</span></div>
+                <div className="spec"><span>Best current streak</span><span>{bestStreak} days</span></div>
               </section>
             </div>
           )}
+
+          {tab === "projects" && <ProjectsView projects={projects} setProjects={setProjects} />}
 
           {tab === "vault" && (
             <div className="grid">
@@ -263,27 +327,32 @@ export default function Dashboard() {
       </main>
 
       <nav className="bottom-nav">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => go(t.id)}>
-            <Icon name={t.icon} size={20} />{t.label}
-          </button>
-        ))}
+        {MOBILE_MAIN.map((id) => {
+          const t = TABS.find((x) => x.id === id)!;
+          return (
+            <button key={id} className={tab === id && !moreOpen ? "active" : ""} onClick={() => go(id)}>
+              <Icon name={t.icon} size={20} />{t.label}
+            </button>
+          );
+        })}
+        <button className={!MOBILE_MAIN.includes(tab) || moreOpen ? "active" : ""} onClick={() => setMoreOpen((o) => !o)}>
+          <Icon name="more" size={20} />More
+        </button>
       </nav>
-    </div>
-  );
-}
-
-function ProgressRing({ value }: { value: number }) {
-  const r = 58, c = 2 * Math.PI * r;
-  return (
-    <div className="ring-wrap">
-      <svg width="150" height="150" viewBox="0 0 150 150">
-        <circle cx="75" cy="75" r={r} fill="none" stroke="rgba(61,162,255,0.12)" strokeWidth="10" />
-        <circle cx="75" cy="75" r={r} fill="none" stroke="#22f08a" strokeWidth="10" strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)} transform="rotate(-90 75 75)"
-          style={{ filter: "drop-shadow(0 0 6px rgba(34,240,138,0.6))", transition: "stroke-dashoffset 0.6s" }} />
-      </svg>
-      <div className="ring-center"><div className="ring-num display">{value}%</div><div className="stat-label">DONE</div></div>
+      {moreOpen && (
+        <div className="sheet-backdrop" onClick={() => setMoreOpen(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            {TABS.filter((t) => !MOBILE_MAIN.includes(t.id)).map((t) => (
+              <button key={t.id} className={`sheet-item ${tab === t.id ? "active" : ""}`} style={{ ["--c" as string]: t.color }} onClick={() => go(t.id)}>
+                <span className="tile-icon"><Icon name={t.icon} size={20} /></span>
+                <span>{t.label}</span>
+                {counts[t.id] ? <span className="count mono">{counts[t.id]}</span> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

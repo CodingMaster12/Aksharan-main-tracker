@@ -1,17 +1,22 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { dayKey } from "@/lib/useStoredState";
-import { CalEvent, uid } from "@/lib/types";
+import { Appointment, CalEvent, uid } from "@/lib/types";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 const COLORS = ["#3da2ff", "#9b6bff", "#22f08a"];
 
-export default function CalendarCard({ events, setEvents }: {
+export default function CalendarCard({ events, setEvents, appointments, selected, setSelected }: {
   events: CalEvent[]; setEvents: (fn: (e: CalEvent[]) => CalEvent[]) => void;
+  appointments: Appointment[]; selected: string; setSelected: (k: string) => void;
 }) {
   const today = new Date();
   const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [selected, setSelected] = useState(dayKey(today));
+  useEffect(() => {
+    const d = new Date(selected + "T00:00");
+    if (d.getMonth() !== cursor.getMonth() || d.getFullYear() !== cursor.getFullYear()) setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
 
@@ -19,6 +24,8 @@ export default function CalendarCard({ events, setEvents }: {
   const start = new Date(first); start.setDate(1 - first.getDay());
   const days = Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
   const eventDays = new Set(events.map((e) => e.date));
+  const apptDays = new Set(appointments.map((a) => a.date));
+  const dayAppts = appointments.filter((a) => a.date === selected).sort((a, b) => a.time.localeCompare(b.time));
   const dayEvents = events.filter((e) => e.date === selected).sort((a, b) => a.time.localeCompare(b.time));
   const selDate = new Date(selected + "T00:00");
 
@@ -50,13 +57,20 @@ export default function CalendarCard({ events, setEvents }: {
               d.getMonth() !== cursor.getMonth() && "dim",
               k === dayKey(today) && "today",
               k === selected && "selected",
-              eventDays.has(k) && "has-event"].filter(Boolean).join(" ");
-            return <button key={k} className={cls} onClick={() => setSelected(k)}>{d.getDate()}</button>;
+              eventDays.has(k) && "has-event", apptDays.has(k) && "has-appt"].filter(Boolean).join(" ");
+            return <button key={k} className={cls} onClick={() => { setSelected(k); if (d.getMonth() !== cursor.getMonth()) setCursor(new Date(d.getFullYear(), d.getMonth(), 1)); }}>{d.getDate()}</button>;
           })}
         </div>
         <div className="agenda">
           <div className="agenda-date">{selDate.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</div>
-          {dayEvents.length === 0 && <div className="empty">Nothing scheduled. Enjoy the space.</div>}
+          {dayEvents.length === 0 && dayAppts.length === 0 && <div className="empty">Nothing scheduled. Enjoy the space.</div>}
+          {dayAppts.map((a) => (
+            <div className="event" key={a.id}>
+              <div className="event-bar" style={{ background: "var(--red)", boxShadow: "0 0 8px var(--red)" }} />
+              <div><div className="event-title">{a.title}</div><div className="event-time">{a.time} · APPOINTMENT</div></div>
+              <span />
+            </div>
+          ))}
           {dayEvents.map((e) => (
             <div className="event" key={e.id}>
               <div className="event-bar" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}` }} />
