@@ -14,7 +14,6 @@ import BackupRow from "./BackupRow";
 import SearchPalette from "./SearchPalette";
 import Reminders from "./Reminders";
 import JarvisConsole from "./JarvisConsole";
-import Dictation from "./Dictation";
 import { jarvis, useJarvis } from "@/lib/jarvisStore";
 import { Icon, IconName } from "./icons";
 import { dayKey } from "@/lib/useStoredState";
@@ -361,7 +360,6 @@ export default function Dashboard() {
         data={{ todos, events, habits, folders, projects, appointments }}
         setters={{ setTodos, setEvents, setHabits, setFolders, setProjects, setAppointments }}
         navigate={(t, day) => { if (day) setSelectedDay(day); go(t as TabId); }} />
-      <Dictation />
 
       <SearchPalette open={searchOpen} setOpen={setSearchOpen} todos={todos} events={events} appointments={appointments}
         habits={habits} projects={projects} folders={folders}

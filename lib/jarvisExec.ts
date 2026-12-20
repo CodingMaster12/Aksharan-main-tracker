@@ -18,6 +18,8 @@ export type ExecEnv = {
   set: PlannerSetters;
   confirm: (question: string) => Promise<boolean>;
   navigate: (tab: string, date?: string) => void;
+  /** Called as J.A.R.V.I.S works on an item, so the screen can jump to it and highlight it. */
+  touched?: (section: Section, label: string, date?: string) => void;
 };
 
 const COLORS = ["#3da2ff", "#9b6bff", "#22f08a"];
@@ -81,6 +83,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const repeat = oneOf(input.repeat, ["none", "daily", "weekly", "monthly"] as const, "none");
       const id = uid();
       env.set.setEvents((all) => [...all, { id, title, date, time, repeat, color: COLORS[all.length % 3] }]);
+      env.touched?.("events", title, date);
       return `Added event "${title}" on ${date}${time ? " at " + time : ""}${repeat !== "none" ? ", repeating " + repeat : ""}. id ${id}`;
     }
     case "add_appointment": {
@@ -90,6 +93,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const kind = oneOf(input.kind, ["Medical", "School", "Work", "Personal"] as const, "Personal");
       const id = uid();
       env.set.setAppointments((all) => [...all, { id, title, date, time, kind, location: str(input.location), notes: str(input.notes, 2000) }]);
+      env.touched?.("appointments", title, date);
       return `Added appointment "${title}" on ${date}${time ? " at " + time : ""}. id ${id}`;
     }
     case "add_todo": {
@@ -97,6 +101,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const scope = oneOf(input.scope, ["daily", "weekly", "long"] as const, "daily");
       const id = uid();
       env.set.setTodos((all) => [...all, { id, text, scope, done: false, repeats: input.repeats === true && scope === "daily" }]);
+      env.touched?.("todos", text);
       return `Added ${scope} to-do "${text}". id ${id}`;
     }
     case "add_habit": {
@@ -104,6 +109,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const id = uid();
       const goal = Number.isInteger(input.goal) && (input.goal as number) > 0 ? (input.goal as number) : undefined;
       env.set.setHabits((all) => [...all, { id, name, log: [], goal }]);
+      env.touched?.("habits", name);
       return `Now tracking habit "${name}". id ${id}`;
     }
     case "add_project": {
@@ -114,6 +120,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
         category: oneOf(input.category, ["Coding", "Venture", "Learning", "Other"] as const, "Other"),
         status: oneOf(input.status, ["Idea", "Building", "Live", "Paused"] as const, "Idea"),
       }]);
+      env.touched?.("projects", name);
       return `Saved project "${name}". id ${id}`;
     }
     case "add_folder": {
@@ -123,18 +130,21 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
         id, name, color: COLORS[all.length % 3], notes: str(input.notes, 4000), items: [],
         status: oneOf(input.status, ["Active", "Urgent", "Ongoing", "Paused", "Done"] as const, "Active"),
       }]);
+      env.touched?.("folders", name);
       return `Created folder "${name}". id ${id}`;
     }
     case "add_folder_item": {
       const f = find(env, "folders", str(input.folder_id)) as Folder;
       const text = str(input.text) || fail("text is required");
       env.set.setFolders((all) => all.map((x) => (x.id === f.id ? { ...x, items: [...x.items, { id: uid(), text, done: false }] } : x)));
+      env.touched?.("folders", text);
       return `Added "${text}" to folder "${f.name}".`;
     }
     case "set_todo_done": {
       const t = find(env, "todos", str(input.id)) as Todo;
       const done = input.done !== false;
       env.set.setTodos((all) => all.map((x) => (x.id === t.id ? { ...x, done } : x)));
+      env.touched?.("todos", t.text);
       return `${done ? "Ticked" : "Unticked"} "${t.text}".`;
     }
     case "log_habit": {
@@ -144,6 +154,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       env.set.setHabits((all) => all.map((x) => x.id !== h.id ? x : {
         ...x, log: done ? (x.log.includes(date) ? x.log : [...x.log, date]) : x.log.filter((d) => d !== date),
       }));
+      env.touched?.("habits", h.name);
       const log = done ? [...new Set([...h.log, date])] : h.log.filter((d) => d !== date);
       return `${done ? "Logged" : "Unlogged"} "${h.name}" for ${date}. Streak now ${streak(log)} day${streak(log) === 1 ? "" : "s"}.`;
     }
@@ -152,6 +163,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const item = find(env, section, str(input.id));
       const changes = cleanChanges(section, input.changes as Record<string, unknown>);
       setterFor(env, section)((all) => all.map((x) => (x.id === item.id ? { ...x, ...changes } : x)));
+      { const it = { ...item, ...changes } as Record<string, unknown>; env.touched?.(section, labelOf(section, it), typeof it.date === "string" ? it.date : undefined); }
       return `Updated ${labelOf(section, item as Record<string, unknown>)}: ${JSON.stringify(changes)}`;
     }
     case "delete_item": {
@@ -159,6 +171,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const item = find(env, section, str(input.id)) as Record<string, unknown> & { id: string };
       const label = labelOf(section, item);
       const what = { events: "the event", appointments: "the appointment", todos: "the to-do", habits: "the habit", projects: "the project", folders: "the folder" }[section];
+      env.touched?.(section, label, typeof item.date === "string" ? item.date : undefined);
       const ok = await env.confirm(`Delete ${what} "${label}"? Say yes or no.`);
       if (!ok) return `The user said no. Nothing was deleted.`;
       setterFor(env, section)((all) => all.filter((x) => x.id !== item.id));

@@ -6,20 +6,57 @@ import { supabase } from "@/lib/supabase";
 import { canListen, listen, speak, stopSpeaking } from "@/lib/speech";
 import { jarvis, useJarvis } from "@/lib/jarvisStore";
 import { ExecEnv, PlannerData, PlannerSetters, runTool, snapshot } from "@/lib/jarvisExec";
+import type { Section } from "@/lib/jarvisTools";
 
-type Line = { who: "you" | "jarvis" | "sys"; text: string };
 const YES = /\b(yes|yeah|yep|yup|sure|confirm|do it|go ahead|delete it|affirmative|please do)\b/i;
 const NO = /\b(no|nope|cancel|stop|don't|do not|never ?mind|keep it)\b/i;
-const MAX_TURNS = 8;     // fresh conversation after this many requests
+const MAX_TURNS = 8;      // fresh conversation after this many requests
 const IDLE_RESET = 10 * 60_000;
+const TAB_FOR: Record<Section, string> = {
+  events: "calendar", appointments: "appointments", todos: "tasks", habits: "habits", projects: "projects", folders: "folders",
+};
+const ACTION: Record<string, string> = {
+  add_event: "Adding event", add_appointment: "Booking appointment", add_todo: "Adding task", add_habit: "Adding habit",
+  add_project: "Saving project", add_folder: "Creating folder", add_folder_item: "Adding to folder", set_todo_done: "Updating task",
+  log_habit: "Logging habit", update_item: "Updating", delete_item: "Deleting", open_tab: "Opening",
+};
 
-/** The J.A.R.V.I.S voice console: push-to-talk, Claude does the thinking, macOS voice replies. */
+/** Flash the row on screen that shows `label`, once the page has re-rendered. */
+function highlight(label: string) {
+  const want = label.trim().toLowerCase();
+  if (!want) return;
+  setTimeout(() => {
+    const main = document.querySelector(".main");
+    if (!main) return;
+    let hit: Element | null = null;
+    for (const el of Array.from(main.querySelectorAll("input, textarea, li, span, div, button"))) {
+      const v = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.children.length ? "" : el.textContent ?? "";
+      if (v.trim().toLowerCase() === want) { hit = el; break; }
+    }
+    if (!hit) return;
+    const row = hit.closest(".appt, .event, li.todo, .habit-block, .project, .folder, .tl-item, .mini-row, li") ?? hit.parentElement ?? hit;
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.classList.remove("jv-flash");
+    void (row as HTMLElement).offsetWidth;
+    row.classList.add("jv-flash");
+    setTimeout(() => row.classList.remove("jv-flash"), 3200);
+  }, 450);
+}
+
+/**
+ * J.A.R.V.I.S: summon it, say what you want, and it takes over the screen,
+ * does the work on the right page while you watch, and tells you out loud.
+ */
 export default function JarvisConsole({ data, setters, navigate }: {
   data: PlannerData; setters: PlannerSetters; navigate: (tab: string, date?: string) => void;
 }) {
   const { open, status, wake } = useJarvis();
-  const [lines, setLines] = useState<Line[]>([]);
-  const [heard, setHeard] = useState("");
+  const [heard, setHeard] = useState("");     // what you're saying right now
+  const [you, setYou] = useState("");         // your last request
+  const [reply, setReply] = useState("");     // J.A.R.V.I.S's answer
+  const [doing, setDoing] = useState("");     // the action in progress
+  const [steps, setSteps] = useState<string[]>([]);
+  const [hud, setHud] = useState(false);      // page visible underneath while it works
   const [typed, setTyped] = useState("");
   const [confirmQ, setConfirmQ] = useState("");
   const [muted, setMuted] = useState(false);
@@ -29,15 +66,25 @@ export default function JarvisConsole({ data, setters, navigate }: {
   const stopListen = useRef<(() => void) | null>(null);
   const confirmResolve = useRef<((ok: boolean) => void) | null>(null);
   const busy = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const scroller = useRef<HTMLDivElement>(null);
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
 
   useEffect(() => { setMuted(localStorage.getItem("jarvis-muted") === "1"); }, []);
-  useEffect(() => { scroller.current?.scrollTo({ top: 1e6, behavior: "smooth" }); }, [lines, heard]);
-  const add = (who: Line["who"], text: string) => setLines((l) => [...l.slice(-40), { who, text }]);
+  const cancelAutoClose = () => { if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; } };
+
+  const close = useCallback(() => {
+    cancelAutoClose();
+    stopListen.current?.(); stopSpeaking();
+    confirmResolve.current?.(false);
+    history.current = []; turns.current = 0;
+    setHud(false); setDoing(""); setSteps([]); setHeard(""); setYou(""); setReply(""); setConfirmQ("");
+    jarvis.close();
+  }, []);
 
   const say = useCallback(async (text: string) => {
     if (mutedRef.current) return;
@@ -45,14 +92,13 @@ export default function JarvisConsole({ data, setters, navigate }: {
     await speak(text);
   }, []);
 
-  /** Listen once; resolves with what was said ("" if nothing). */
   const hear = useCallback(() => new Promise<string>((resolve) => {
     stopSpeaking();
     jarvis.setStatus("listening");
     setHeard("");
     stopListen.current = listen({
       onText: (t) => setHeard(t),
-      onError: (m) => add("sys", m),
+      onError: (m) => setReply(m),
       onEnd: (t) => { stopListen.current = null; setHeard(""); resolve(t); },
     });
   }), []);
@@ -60,7 +106,6 @@ export default function JarvisConsole({ data, setters, navigate }: {
   const confirm = useCallback(async (q: string) => {
     jarvis.setStatus("confirm");
     setConfirmQ(q);
-    add("jarvis", q);
     const answer = new Promise<boolean>((r) => { confirmResolve.current = r; });
     (async () => {
       await say(q);
@@ -69,7 +114,6 @@ export default function JarvisConsole({ data, setters, navigate }: {
       const t = await new Promise<string>((resolve) => {
         stopListen.current = listen({ onText: (x) => setHeard(x), onEnd: (x) => { stopListen.current = null; setHeard(""); resolve(x); } });
       });
-      if (t) add("you", t);
       if (confirmResolve.current) confirmResolve.current(YES.test(t) && !NO.test(t));
     })();
     const ok = await answer;
@@ -80,18 +124,23 @@ export default function JarvisConsole({ data, setters, navigate }: {
   }, [say]);
   const answerConfirm = (ok: boolean) => { stopListen.current?.(); confirmResolve.current?.(ok); };
 
-  const ask = useCallback(async (text: string) => {
+  const ask = useCallback(async (text: string): Promise<void> => {
     if (!text.trim() || busy.current) return;
     busy.current = true;
-    add("you", text);
+    cancelAutoClose();
+    setYou(text); setReply(""); setSteps([]); setDoing(""); setHud(false);
     jarvis.setStatus("thinking");
     if (Date.now() - lastUse.current > IDLE_RESET || turns.current >= MAX_TURNS) { history.current = []; turns.current = 0; }
     lastUse.current = Date.now();
     const msgs = history.current;
     msgs.push({ role: "user", content: `<planner>\n${snapshot(dataRef.current)}\n</planner>\n\n${text}` });
 
-    const env: ExecEnv = { data: () => dataRef.current, set: setters, confirm, navigate };
-    let reply = "";
+    const env: ExecEnv = {
+      data: () => dataRef.current, set: setters, confirm,
+      navigate: (tab, date) => { setHud(true); navigate(tab, date); },
+      touched: (section, label, date) => { setHud(true); navigate(TAB_FOR[section], section === "events" ? date : undefined); highlight(label); },
+    };
+    let answer = "";
     try {
       const { data: { session } } = await supabase.auth.getSession();
       for (let round = 0; round < 6; round++) {
@@ -103,7 +152,7 @@ export default function JarvisConsole({ data, setters, navigate }: {
         });
         const out = await res.json().catch(() => ({}));
         if (!res.ok) {
-          reply = out.error === "missing_key"
+          answer = out.error === "missing_key"
             ? "My Claude key isn't set up yet. Add ANTHROPIC_API_KEY in Vercel, then redeploy."
             : out.error || "Something went wrong.";
           history.current = []; turns.current = 0;
@@ -111,122 +160,126 @@ export default function JarvisConsole({ data, setters, navigate }: {
         }
         const content = out.content as Anthropic.ContentBlock[];
         msgs.push({ role: "assistant", content: content as Anthropic.ContentBlockParam[] });
-        const text = content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").trim();
+        const said = content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").trim();
         const calls = content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
-        if (out.stop_reason !== "tool_use" || !calls.length) { reply = text || "Done."; break; }
+        if (out.stop_reason !== "tool_use" || !calls.length) { answer = said || "Done."; break; }
         const results: Anthropic.ToolResultBlockParam[] = [];
         for (const c of calls) {
+          const inp = c.input as Record<string, unknown>;
+          const what = inp.title ?? inp.text ?? inp.name;
+          setDoing(`${ACTION[c.name] ?? "Working"}${what ? ": " + String(what) : ""}`);
           try {
-            const r = await runTool(c.name, c.input as Record<string, unknown>, env);
+            const r = await runTool(c.name, inp, env);
             results.push({ type: "tool_result", tool_use_id: c.id, content: r });
-            if (c.name !== "open_tab" && !r.startsWith("The user said no")) add("sys", "✓ " + r.replace(/\. id \w+$/, ""));
+            if (c.name !== "open_tab" && !r.startsWith("The user said no")) setSteps((s) => [...s, r.replace(/\. id \w+$/, "")]);
           } catch (e) {
             results.push({ type: "tool_result", tool_use_id: c.id, content: (e as Error).message, is_error: true });
           }
         }
+        setDoing("");
         jarvis.setStatus("thinking");
-        // Give React a moment to apply changes so the next round sees them.
-        await new Promise((r) => setTimeout(r, 60));
+        await new Promise((r) => setTimeout(r, 60)); // let the page update before the next round
         msgs.push({ role: "user", content: results });
-        if (round === 5) reply = "That took more steps than I'd like. Please check the planner.";
+        if (round === 5) answer = "That took more steps than I'd like. Please check the planner.";
       }
     } catch {
-      reply = "I can't reach the server. Check your connection.";
+      answer = "I can't reach the server. Check your connection.";
       history.current = []; turns.current = 0;
     }
-    add("jarvis", reply);
+    setReply(answer);
     busy.current = false;
-    await say(reply);
+    await say(answer);
     if (!jarvis.get().open) return;
-    // A question back means you're expected to answer: listen again.
-    if (/\?\s*$/.test(reply) && canListen()) { const t = await hear(); if (t) { busy.current = false; return ask(t); } }
+    if (/\?\s*$/.test(answer) && canListen()) { const t = await hear(); if (t) return ask(t); }
     jarvis.setStatus("idle");
-  }, [setters, confirm, navigate, say, hear]);
+    // Job done: hand the screen back after a moment.
+    closeTimer.current = setTimeout(close, hudRef.current ? 4000 : 6000);
+  }, [setters, confirm, navigate, say, hear, close]);
 
   const talk = useCallback(async () => {
     if (busy.current) return;
+    cancelAutoClose();
     if (stopListen.current) { stopListen.current(); return; }
-    if (!canListen()) { add("sys", "This browser can't listen. Use Safari or Chrome, or type below."); return; }
+    if (!canListen()) { setReply("This browser can't listen. Use Safari or Chrome, or type below."); return; }
     const t = await hear();
     if (t) ask(t); else jarvis.setStatus("idle");
   }, [hear, ask]);
 
-  // Summoned (emblem, mic button or ⌘J): start listening straight away.
-  useEffect(() => { if (open && wake) talk(); }, [wake]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && wake) { setHud(false); talk(); } }, [wake]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();
-        if (jarvis.get().open && !busy.current) talk(); else jarvis.summon();
+        if (jarvis.get().open && !busy.current) { setHud(false); talk(); } else jarvis.summon();
       }
       if (e.key === "Escape" && jarvis.get().open) close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [talk]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const close = () => {
-    stopListen.current?.(); stopSpeaking();
-    confirmResolve.current?.(false);
-    history.current = []; turns.current = 0;
-    jarvis.close();
-  };
+  }, [talk, close]);
 
   if (!open) return null;
-  const label = { idle: "STANDING BY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING", confirm: "AWAITING CONFIRMATION" }[status];
+  const label = { idle: "STANDING BY", listening: "LISTENING", thinking: doing ? "WORKING" : "THINKING", speaking: "SPEAKING", confirm: "AWAITING CONFIRMATION" }[status];
+  const orb = (size: number) => (
+    <button className="jv-orb" style={{ width: size, height: size }} onClick={() => { setHud(false); talk(); }} aria-label={status === "listening" ? "Stop listening" : "Talk to J.A.R.V.I.S"}>
+      <span className="jv-ring r1" /><span className="jv-ring r2" /><span className="jv-ring r3" />
+      <span className="jv-core"><Icon name="mic" size={Math.max(16, Math.round(size / 7))} /></span>
+    </button>
+  );
+  const confirmButtons = confirmQ ? (
+    <div className="jv-confirm">
+      <button className="pill-btn solid jv-yes" onClick={() => answerConfirm(true)}>Yes, delete</button>
+      <button className="ghost-btn lg" onClick={() => answerConfirm(false)}>No, keep it</button>
+    </div>
+  ) : null;
+
   return (
-    <div className="jc-backdrop" onClick={close}>
-      <div className={`jc s-${status}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="J.A.R.V.I.S voice console">
-        <div className="jc-head">
-          <span className="mono jc-title"><span className="dot blue" /> J.A.R.V.I.S // VOICE</span>
-          <div className="jc-head-r">
-            <button className="ghost-btn jc-small" onClick={() => { const m = !muted; setMuted(m); localStorage.setItem("jarvis-muted", m ? "1" : "0"); if (m) stopSpeaking(); }}>
-              {muted ? "🔇 Voice off" : "🔊 Voice on"}
-            </button>
-            <button className="ghost-btn jc-small" onClick={close} aria-label="Close">ESC</button>
+    <div className={`jv s-${status} ${hud ? "hud" : "full"}`} role="dialog" aria-label="J.A.R.V.I.S">
+      <div className="jv-frame" aria-hidden><span /><span /><span /><span /></div>
+
+      {!hud && (
+        <div className="jv-stage" onClick={(e) => { if (e.target === e.currentTarget && status === "idle") close(); }}>
+          <div className="jv-top mono">
+            <span><span className="dot blue" /> J.A.R.V.I.S · ONLINE</span>
+            <span className="jv-top-r">
+              <button className="ghost-btn jv-small" onClick={() => { const m = !muted; setMuted(m); localStorage.setItem("jarvis-muted", m ? "1" : "0"); if (m) stopSpeaking(); }}>{muted ? "VOICE OFF" : "VOICE ON"}</button>
+              <button className="ghost-btn jv-small" onClick={close}>ESC</button>
+            </span>
           </div>
-        </div>
-
-        <button className="jc-orb" onClick={talk} aria-label={status === "listening" ? "Stop listening" : "Talk to J.A.R.V.I.S"}>
-          <span className="jc-ring r1" /><span className="jc-ring r2" /><span className="jc-ring r3" />
-          <span className="jc-core"><Icon name="mic" size={26} /></span>
-        </button>
-        <div className="jc-status mono">{label}</div>
-        {heard && <div className="jc-heard">“{heard}”</div>}
-
-        {confirmQ && (
-          <div className="jc-confirm">
-            <button className="pill-btn solid jc-yes" onClick={() => answerConfirm(true)}>Yes, delete</button>
-            <button className="ghost-btn lg" onClick={() => answerConfirm(false)}>No, keep it</button>
+          {orb(220)}
+          <div className="jv-status mono">{label}</div>
+          <div className="jv-words">
+            {heard ? <div className="jv-heard">“{heard}”</div>
+              : confirmQ ? <div className="jv-reply">{confirmQ}</div>
+              : reply ? <div className="jv-reply">{reply}</div>
+              : you ? <div className="jv-you">“{you}”</div>
+              : status === "listening" ? <div className="jv-prompt">How can I help?</div>
+              : <div className="jv-prompt">Click the orb or press ⌘J and tell me what you need.</div>}
+            {doing && <div className="jv-doing mono">▸ {doing.toUpperCase()}</div>}
+            {steps.map((s, i) => <div key={i} className="jv-step mono">✓ {s}</div>)}
           </div>
-        )}
-
-        <div className="jc-log" ref={scroller}>
-          {lines.length === 0 && (
-            <div className="jc-hints">
-              <div className="mono jc-hint-title">TRY SAYING</div>
-              <div>“What&apos;s on today?”</div>
-              <div>“Add dentist Tuesday at 3”</div>
-              <div>“Mark gym done”</div>
-              <div>“Add buy milk to my weekly list”</div>
-              <div>“Move my 4 o&apos;clock to Friday”</div>
-            </div>
-          )}
-          {lines.map((l, i) => (
-            <div key={i} className={`jc-line ${l.who}`}>
-              {l.who !== "sys" && <span className="mono jc-who">{l.who === "you" ? "YOU" : "JARVIS"}</span>}
-              <span>{l.text}</span>
-            </div>
-          ))}
+          {confirmButtons}
+          <form className="jv-type" onSubmit={(e) => { e.preventDefault(); const t = typed; setTyped(""); ask(t); }}>
+            <input className="field" placeholder="Or type what you need…" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <button className="pill-btn solid" type="submit" disabled={!typed.trim()}>Go</button>
+          </form>
         </div>
+      )}
 
-        <form className="jc-type" onSubmit={(e) => { e.preventDefault(); const t = typed; setTyped(""); ask(t); }}>
-          <input className="field" placeholder="Or type a command…" value={typed} onChange={(e) => setTyped(e.target.value)} data-no-dictation />
-          <button className="pill-btn solid" type="submit" disabled={!typed.trim()}>Send</button>
-        </form>
-        <div className="jc-foot mono">CLICK THE ORB OR PRESS ⌘J TO TALK · ESC TO CLOSE</div>
-      </div>
+      {hud && (
+        <div className="jv-hud">
+          {orb(60)}
+          <div className="jv-hud-text">
+            <div className="jv-hud-label mono">J.A.R.V.I.S · {label}</div>
+            <div className="jv-hud-main">
+              {heard ? `“${heard}”` : confirmQ || doing || reply || (steps.length ? steps[steps.length - 1] : `“${you}”`)}
+            </div>
+          </div>
+          {confirmButtons}
+          <button className="ghost-btn jv-small" onClick={close}>DONE</button>
+        </div>
+      )}
     </div>
   );
 }

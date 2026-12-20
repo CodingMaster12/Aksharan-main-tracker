@@ -48,10 +48,11 @@ export default function AppointmentsView({ appointments, setAppointments }: {
   };
   const remove = (id: string) => setAppointments((all) => all.filter((x) => x.id !== id));
 
-  const Card = ({ a }: { a: Appointment }) => {
+  // A plain render function (not a component) so rows aren't remounted on every render.
+  const card = (a: Appointment) => {
     const d = new Date(a.date + "T00:00");
     return (
-      <div className="appt" style={{ ["--c" as string]: KIND_COLOR[a.kind] }}>
+      <div className="appt" key={a.id} style={{ ["--c" as string]: KIND_COLOR[a.kind] }}>
         <div className="appt-date">
           <span className="mono">{d.toLocaleDateString(undefined, { month: "short" }).toUpperCase()}</span>
           <b className="display">{d.getDate()}</b>
@@ -82,13 +83,13 @@ export default function AppointmentsView({ appointments, setAppointments }: {
         {groups.map(([label, list]) => list.length > 0 && (
           <div key={label} className="appt-group">
             <div className="agenda-date">{label}</div>
-            {list.map((a) => <Card key={a.id} a={a} />)}
+            {list.map(card)}
           </div>
         ))}
         {past.length > 0 && (
           <div className="appt-group">
             <button className="link-btn" onClick={() => setShowPast((s) => !s)}>{showPast ? "Hide" : "Show"} past appointments ({past.length})</button>
-            {showPast && <div style={{ opacity: 0.6, marginTop: "0.6rem" }}>{past.map((a) => <Card key={a.id} a={a} />)}</div>}
+            {showPast && <div style={{ opacity: 0.6, marginTop: "0.6rem" }}>{past.map(card)}</div>}
           </div>
         )}
       </section>
