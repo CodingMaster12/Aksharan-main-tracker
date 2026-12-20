@@ -42,7 +42,7 @@ export default function TodoCard({ todos, setTodos }: {
 
       {scope === "daily" && (
         <div className="daily-progress">
-          <div className="dp-row"><span className="stat-label">TODAY&apos;S PROGRESS</span><span className="mono t-green">{pct}%</span></div>
+          <div className="dp-row"><span className="stat-label">TODAY&apos;S PROGRESS · ↻ = RESETS EACH MORNING</span><span className="mono t-green">{pct}%</span></div>
           <div className="progress big"><div className="green" style={{ width: `${pct}%` }} /></div>
         </div>
       )}
@@ -66,6 +66,11 @@ export default function TodoCard({ todos, setTodos }: {
             </button>
             <input className="inline-edit todo-text" value={t.text} aria-label="Task"
               onChange={(e) => setTodos((all) => all.map((x) => x.id === t.id ? { ...x, text: e.target.value } : x))} />
+            {t.scope === "daily" && (
+              <button className={`repeat-btn ${t.repeats ? "on" : ""}`} aria-pressed={!!t.repeats}
+                title={t.repeats ? "Repeats every day (resets each morning)" : "Make this repeat every day"} aria-label="Repeat daily"
+                onClick={() => setTodos((all) => all.map((x) => x.id === t.id ? { ...x, repeats: !x.repeats } : x))}>↻</button>
+            )}
             <select className="scope-pick mono" value={t.scope} aria-label="Move to list"
               onChange={(e) => setTodos((all) => all.map((x) => x.id === t.id ? { ...x, scope: e.target.value as TodoScope } : x))}>
               {SCOPES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}

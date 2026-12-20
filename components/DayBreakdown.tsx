@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { dayKey } from "@/lib/useStoredState";
-import { Appointment, CalEvent, Habit, Todo } from "@/lib/types";
+import { Appointment, CalEvent, Habit, Todo, eventsOn } from "@/lib/types";
 
 type Item = { id: string; time: string; title: string; color: string; kind: string; sub?: string };
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 6 AM – 11 PM
@@ -19,7 +19,7 @@ export default function DayBreakdown({ date, setDate, events, appointments, todo
   const d = new Date(date + "T00:00");
 
   const items: Item[] = [
-    ...events.filter((e) => e.date === date).map((e) => ({ id: e.id, time: e.time, title: e.title, color: e.color, kind: "EVENT" })),
+    ...eventsOn(events, date).map((e) => ({ id: e.id, time: e.time, title: e.title, color: e.color, kind: "EVENT" })),
     ...appointments.filter((a) => a.date === date).map((a) => ({ id: a.id, time: a.time, title: a.title, color: "#ff3d5e", kind: "APPOINTMENT", sub: a.location })),
   ].sort((a, b) => a.time.localeCompare(b.time));
   const allDay = items.filter((i) => !i.time);
@@ -52,7 +52,7 @@ export default function DayBreakdown({ date, setDate, events, appointments, todo
       <div className="day-strip">
         {strip.map((k) => {
           const dd = new Date(k + "T00:00");
-          const n = events.filter((e) => e.date === k).length + appointments.filter((a) => a.date === k).length;
+          const n = eventsOn(events, k).length + appointments.filter((a) => a.date === k).length;
           return (
             <button key={k} className={`day-chip ${k === date ? "active" : ""} ${k === today ? "is-today" : ""}`} onClick={() => setDate(k)}>
               <span className="mono">{dd.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()}</span>
