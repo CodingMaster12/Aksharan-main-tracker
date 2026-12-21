@@ -53,7 +53,7 @@ function SignIn() {
       try { await ownerFn("POST", { password: pw }); }
       catch (err) { return fail((err as Error).message); }
     } else {
-      if (!pw) return fail("Enter your password.");
+      if (!pw) return touchIdSupported() && !touchIdWrongSite() ? touch() : fail("Enter your password.");
       setBusy(true);
     }
     const { error } = await supabase.auth.signInWithPassword({ email: OWNER_EMAIL, password: pw });
@@ -85,7 +85,7 @@ function SignIn() {
       <form className={`signin-card ${shake ? "shake" : ""}`} key={shake} onSubmit={submit}>
         <div className="signin-eyebrow mono"><span className="dot" /> J.A.R.V.I.S // SECURE ACCESS</div>
         <h1 className="signin-title display grad-text">{setup ? "Welcome." : "Welcome back."}</h1>
-        <p className="signin-lead">{setup ? "First run. Choose the password you'll use to get in. Only a scrambled version is stored, so keep it somewhere safe." : "Enter your password to open the command center."}</p>
+        <p className="signin-lead">{setup ? "First run. Choose the password you'll use to get in. Only a scrambled version is stored, so keep it somewhere safe." : "Touch the fingerprint (or press Enter) to use Touch ID, or type your password."}</p>
 
         <div className="signin-row">
           <input className="field signin-field mono" type="password" autoFocus autoComplete={setup ? "new-password" : "current-password"}
