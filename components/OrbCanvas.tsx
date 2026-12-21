@@ -21,7 +21,7 @@ function fibSphere(n: number): V3[] {
 }
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
-export default function OrbCanvas({ status, hover, size = 340 }: { status: JarvisStatus; hover: boolean; size?: number }) {
+export default function OrbCanvas({ status, hover, size = 340, lite = false }: { status: JarvisStatus; hover: boolean; size?: number; lite?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef({ status, hover });
   live.current = { status, hover };
@@ -74,7 +74,8 @@ export default function OrbCanvas({ status, hover, size = 340 }: { status: Jarvi
       ctx.clearRect(0, 0, size, size);
       ctx.globalCompositeOperation = "lighter";
 
-      // Outer haze and the burning core.
+      // Outer haze and the burning core (skipped over a photo, which has its own).
+      if (!lite) {
       const haze = ctx.createRadialGradient(C, C, R * 0.2, C, C, R * 1.9);
       haze.addColorStop(0, `rgba(${GOLD.mid},${0.22 * energy})`); haze.addColorStop(0.5, `rgba(${GOLD.deep},${0.08 * energy})`); haze.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = haze; ctx.fillRect(0, 0, size, size);
@@ -83,6 +84,8 @@ export default function OrbCanvas({ status, hover, size = 340 }: { status: Jarvi
       core.addColorStop(0, `rgba(${GOLD.core},1)`); core.addColorStop(0.18, `rgba(${GOLD.hot},${0.95})`);
       core.addColorStop(0.45, `rgba(${GOLD.mid},${0.45 * energy})`); core.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = core; ctx.beginPath(); ctx.arc(C, C, coreR * 2.2, 0, 6.29); ctx.fill();
+      }
+      const L = lite ? 0.45 : 1;
 
       const ay = t * 0.42, ax = 0.35 + Math.sin(t * 0.3) * 0.18;
       const breathe = 1 + 0.035 * Math.sin(t * 2.1) + 0.03 * (energy - 1) * beat;
@@ -93,7 +96,7 @@ export default function OrbCanvas({ status, hover, size = 340 }: { status: Jarvi
       ctx.lineWidth = 0.8;
       for (const [i, j] of links) {
         const z = (P[i][2] + P[j][2]) / 2;
-        const a = (0.1 + 0.42 * (z + 1) / 2) * energy;
+        const a = (0.1 + 0.42 * (z + 1) / 2) * energy * L;
         ctx.strokeStyle = `rgba(${z > 0 ? GOLD.hot : GOLD.mid},${Math.min(0.9, a)})`;
         ctx.beginPath(); ctx.moveTo(S[i][0], S[i][1]); ctx.lineTo(S[j][0], S[j][1]); ctx.stroke();
       }
@@ -101,7 +104,7 @@ export default function OrbCanvas({ status, hover, size = 340 }: { status: Jarvi
       for (let i = 0; i < S.length; i++) {
         const z = P[i][2], a = 0.25 + 0.75 * (z + 1) / 2;
         const r = (0.7 + 1.6 * (z + 1) / 2) * (i % 9 === 0 ? 1.8 : 1);
-        ctx.fillStyle = `rgba(${GOLD.core},${a * Math.min(1, energy)})`;
+        ctx.fillStyle = `rgba(${GOLD.core},${a * Math.min(1, energy) * L})`;
         ctx.beginPath(); ctx.arc(S[i][0], S[i][1], r, 0, 6.29); ctx.fill();
       }
       // Filaments pulsing from the core outward.
@@ -110,7 +113,7 @@ export default function OrbCanvas({ status, hover, size = 340 }: { status: Jarvi
         const end = P[s.to], k = (Math.sin(t * s.speed * 2 + s.phase) + 1) / 2;
         const mid = rotate([nodes[s.to][0] * 0.45 + s.bend * 0.3, nodes[s.to][1] * 0.45 - s.bend * 0.2, nodes[s.to][2] * 0.45], ay, ax);
         const e = proj(end), m = proj(mid);
-        ctx.strokeStyle = `rgba(${GOLD.hot},${(0.12 + 0.5 * k) * energy * 0.6})`;
+        ctx.strokeStyle = `rgba(${GOLD.hot},${(0.12 + 0.5 * k) * energy * 0.6 * L})`;
         ctx.beginPath(); ctx.moveTo(C, C); ctx.quadraticCurveTo(m[0], m[1], e[0], e[1]); ctx.stroke();
         // a bead of light travelling along it
         const u = (t * s.speed * 0.5 + s.phase) % 1;
@@ -169,7 +172,7 @@ export default function OrbCanvas({ status, hover, size = 340 }: { status: Jarvi
     const vis = () => { cancelAnimationFrame(raf); if (!document.hidden && !reduce) { last = performance.now(); raf = requestAnimationFrame(frame); } };
     document.addEventListener("visibilitychange", vis);
     return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", vis); };
-  }, [size]);
+  }, [size, lite]);
 
   return <canvas ref={ref} className="orb-canvas" style={{ width: size, height: size }} aria-hidden />;
 }

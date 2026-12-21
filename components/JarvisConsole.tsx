@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type Anthropic from "@anthropic-ai/sdk";
 import HoloFigure from "./HoloFigure";
+import ImageHolo from "./ImageHolo";
+import { setLook, useLook } from "@/lib/appearance";
 import { supabase } from "@/lib/supabase";
 import { canListen, canSpeak, currentVoice, listen, listenForCommand, onlyBasicVoices, setVoice, speak, stopSpeaking, voiceList } from "@/lib/speech";
 import { jarvis, useJarvis } from "@/lib/jarvisStore";
@@ -75,6 +77,9 @@ export default function JarvisConsole({ data, setters, navigate, openFolder }: {
   data: PlannerData; setters: PlannerSetters; navigate: (tab: string, date?: string) => void; openFolder: (id: string) => void;
 }) {
   const { open, status, wake } = useJarvis();
+  const look = useLook();
+  const [lookErr, setLookErr] = useState("");
+  const lookFile = useRef<HTMLInputElement>(null);
   const [heard, setHeard] = useState("");     // what you're saying right now
   const [you, setYou] = useState("");         // your last request
   const [reply, setReply] = useState("");     // J.A.R.V.I.S's answer
@@ -409,6 +414,9 @@ export default function JarvisConsole({ data, setters, navigate, openFolder }: {
             <span className="jv-top-r">
               <button className={`ghost-btn jv-small ${askFirst ? "on" : ""}`} title="Show my plan and wait for your OK before changing anything"
                 onClick={() => { const v = !askFirst; setAskFirst(v); localStorage.setItem("jarvis-ask-first", v ? "1" : "0"); }}>{askFirst ? "CONFIRM FIRST: ON" : "CONFIRM FIRST: OFF"}</button>
+              <button className="ghost-btn jv-small" onClick={() => lookFile.current?.click()} title="Use your own image for J.A.R.V.I.S (or drop one on it)">{look.jarvis ? "CHANGE LOOK" : "USE MY IMAGE"}</button>
+              {look.jarvis && <button className="ghost-btn jv-small" onClick={() => setLook("jarvis", null).catch((e) => setLookErr(e.message))}>DEFAULT LOOK</button>}
+              <input ref={lookFile} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setLook("jarvis", f).then(() => setLookErr(""), (er) => setLookErr(er.message)); }} />
               <button className="ghost-btn jv-small" onClick={() => setShowVoices((s) => !s)}>VOICE</button>
               <button className="ghost-btn jv-small" onClick={() => { const m = !muted; setMuted(m); localStorage.setItem("jarvis-muted", m ? "1" : "0"); if (m) stopSpeaking(); }}>{muted ? "SOUND OFF" : "SOUND ON"}</button>
               <button className="ghost-btn jv-small" onClick={close}>ESC</button>
@@ -431,9 +439,14 @@ export default function JarvisConsole({ data, setters, navigate, openFolder }: {
 
           <div className="jv-main">
             <div className="jv-face-col">
-              <button className="jv-holo" onClick={faceClick} aria-label={status === "listening" ? "Stop listening" : "Talk to J.A.R.V.I.S"}>
-                <HoloFigure status={status} hearing={hearing} width={plan ? 260 : 330} height={plan ? 330 : 400} key={plan ? "s" : "l"} />
+              <button className="jv-holo" onClick={faceClick}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) setLook("jarvis", f).then(() => setLookErr(""), (er) => setLookErr(er.message)); }} aria-label={status === "listening" ? "Stop listening" : "Talk to J.A.R.V.I.S"}>
+                {look.jarvis
+                  ? <ImageHolo src={look.jarvis} status={status} hearing={hearing} width={plan ? 270 : 340} height={plan ? 380 : 470} key={plan ? "s" : "l"} />
+                  : <HoloFigure status={status} hearing={hearing} width={plan ? 260 : 330} height={plan ? 330 : 400} key={plan ? "s" : "l"} />}
               </button>
+              {lookErr && <div className="look-err">{lookErr}</div>}
               <div className="jv-status mono">{label}{status === "listening" && heard ? " · SAY “PERIOD” TO SEND" : ""}</div>
             </div>
 
@@ -467,7 +480,7 @@ export default function JarvisConsole({ data, setters, navigate, openFolder }: {
       {hud && (
         <div className="jv-hud">
           <button className="jv-holo mini" onClick={faceClick} aria-label="Talk to J.A.R.V.I.S">
-            <HoloFigure status={status} hearing={hearing} width={70} height={84} />
+            {look.jarvis ? <ImageHolo src={look.jarvis} status={status} hearing={hearing} width={70} height={92} /> : <HoloFigure status={status} hearing={hearing} width={70} height={84} />}
           </button>
           <div className="jv-hud-text">
             <div className="jv-hud-label mono">J.A.R.V.I.S · {label}</div>
