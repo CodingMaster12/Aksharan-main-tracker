@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type Anthropic from "@anthropic-ai/sdk";
-import JarvisFace from "./JarvisFace";
+import HoloFigure from "./HoloFigure";
 import { supabase } from "@/lib/supabase";
 import { canListen, canSpeak, currentVoice, listen, listenForCommand, onlyBasicVoices, setVoice, speak, stopSpeaking, voiceList } from "@/lib/speech";
 import { jarvis, useJarvis } from "@/lib/jarvisStore";
@@ -431,8 +431,9 @@ export default function JarvisConsole({ data, setters, navigate, openFolder }: {
 
           <div className="jv-main">
             <div className="jv-face-col">
-              <JarvisFace status={status} hearing={hearing} size={plan ? 210 : 270} onClick={faceClick}
-                label={status === "listening" ? "Stop listening" : "Talk to J.A.R.V.I.S"} />
+              <button className="jv-holo" onClick={faceClick} aria-label={status === "listening" ? "Stop listening" : "Talk to J.A.R.V.I.S"}>
+                <HoloFigure status={status} hearing={hearing} width={plan ? 260 : 330} height={plan ? 330 : 400} key={plan ? "s" : "l"} />
+              </button>
               <div className="jv-status mono">{label}{status === "listening" && heard ? " · SAY “PERIOD” TO SEND" : ""}</div>
             </div>
 
@@ -465,7 +466,9 @@ export default function JarvisConsole({ data, setters, navigate, openFolder }: {
 
       {hud && (
         <div className="jv-hud">
-          <JarvisFace status={status} hearing={hearing} size={66} onClick={faceClick} label="Talk to J.A.R.V.I.S" />
+          <button className="jv-holo mini" onClick={faceClick} aria-label="Talk to J.A.R.V.I.S">
+            <HoloFigure status={status} hearing={hearing} width={70} height={84} />
+          </button>
           <div className="jv-hud-text">
             <div className="jv-hud-label mono">J.A.R.V.I.S · {label}</div>
             <div className="jv-hud-main">
