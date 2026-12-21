@@ -10,7 +10,7 @@ import ProjectsView from "./ProjectsView";
 import AppointmentsView, { countdown } from "./AppointmentsView";
 import { apptKinds, kindColor as kindColorOf } from "@/lib/options";
 import Jarvis from "./Jarvis";
-import TouchIdRow from "./TouchIdRow";
+import TouchIdOnce from "./TouchIdOnce";
 import BackupRow from "./BackupRow";
 import SearchPalette from "./SearchPalette";
 import Reminders from "./Reminders";
@@ -192,11 +192,11 @@ export default function Dashboard() {
           <div className="sys-row"><span>CLOUD</span><span className={sync === "error" ? "warn-t" : "ok"}>{sync === "error" ? "ERROR" : "ONLINE"}</span></div>
           <div className="sys-row"><span>VAULT</span><span className={vaultSet ? "ok" : "warn-t"}>{vaultSet ? "ENCRYPTED" : "NOT SET"}</span></div>
           <div className="sys-row"><span>VOICE</span><span style={{ color: voice.open && voice.status !== "idle" ? "var(--green)" : "var(--purple)" }}>{voice.open && voice.status !== "idle" ? voice.status.toUpperCase() : "READY · ⌘J"}</span></div>
-          <TouchIdRow />
           <BackupRow />
         </div>
       </aside>
 
+      <TouchIdOnce />
       <main className="main">
         <header className="topbar">
           <div>
