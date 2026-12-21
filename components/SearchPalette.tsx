@@ -36,8 +36,10 @@ export default function SearchPalette({ open, setOpen, todos, events, appointmen
       ...habits.filter((h) => m(h.name)).map((h) => ({ key: "h" + h.id, kind: "HABIT", title: h.name, sub: `${h.log.length} days logged`, color: "#3da2ff", tab: "habits" })),
       ...projects.filter((p) => m(p.name, p.description, p.url)).map((p) => ({ key: "p" + p.id, kind: "PROJECT", title: p.name, sub: p.description || p.url, color: "#9b6bff", tab: "projects" })),
       ...folders.flatMap((f) => [
-        ...(m(f.name, f.notes) ? [{ key: "f" + f.id, kind: "FOLDER", title: f.name, sub: f.status, color: f.color, tab: "folders" }] : []),
-        ...f.items.filter((i) => m(i.text)).map((i) => ({ key: "fi" + i.id + f.id, kind: "FOLDER ITEM", title: i.text, sub: `in ${f.name}`, color: f.color, tab: "folders" })),
+        ...(m(f.name, f.notes) ? [{ key: "f" + f.id, kind: "FOLDER", title: f.name, sub: f.status, color: f.color, tab: `folder/${f.id}` }] : []),
+        ...f.items.filter((i) => m(i.text)).map((i) => ({ key: "fi" + i.id + f.id, kind: "FOLDER ITEM", title: i.text, sub: `in ${f.name}`, color: f.color, tab: `folder/${f.id}` })),
+        ...(f.journal ?? []).filter((j) => m(j.text)).map((j) => ({ key: "fj" + j.id + f.id, kind: "JOURNAL", title: j.text.slice(0, 80), sub: `${f.name} · ${j.date}`, color: f.color, tab: `folder/${f.id}` })),
+        ...(f.links ?? []).filter((l) => m(l.label, l.url)).map((l) => ({ key: "fl" + l.id + f.id, kind: "LINK", title: l.label || l.url, sub: `in ${f.name}`, color: f.color, tab: `folder/${f.id}` })),
       ]),
     ].slice(0, 30);
   }, [q, todos, events, appointments, habits, projects, folders]);

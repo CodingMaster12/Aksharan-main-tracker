@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { dayKey } from "@/lib/useStoredState";
-import { Appointment, CalEvent, Habit, Todo, eventsOn } from "@/lib/types";
+import { Appointment, CalEvent, Folder, Habit, Todo, DueItem, dueItems, dueLabel, eventsOn } from "@/lib/types";
 
 type Item = { id: string; time: string; title: string; color: string; kind: string; sub?: string };
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 6 AM – 11 PM
@@ -9,10 +9,12 @@ const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 6 AM – 11 PM
 const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" });
 const shift = (k: string, n: number) => { const d = new Date(k + "T00:00"); d.setDate(d.getDate() + n); return dayKey(d); };
 
-export default function DayBreakdown({ date, setDate, events, appointments, todos, habits, setHabits }: {
+export default function DayBreakdown({ date, setDate, events, appointments, todos, habits, setHabits, folders, setTodos, setFolders, kindColor, openFolder }: {
   date: string; setDate: (k: string) => void;
   events: CalEvent[]; appointments: Appointment[]; todos: Todo[]; habits: Habit[];
   setHabits: (fn: (h: Habit[]) => Habit[]) => void;
+  folders: Folder[]; setTodos: (fn: (t: Todo[]) => Todo[]) => void; setFolders: (fn: (f: Folder[]) => Folder[]) => void;
+  kindColor: (kind: string) => string; openFolder: (id: string) => void;
 }) {
   const today = dayKey(new Date());
   const scroller = useRef<HTMLDivElement>(null);
@@ -20,13 +22,27 @@ export default function DayBreakdown({ date, setDate, events, appointments, todo
 
   const items: Item[] = [
     ...eventsOn(events, date).map((e) => ({ id: e.id, time: e.time, title: e.title, color: e.color, kind: "EVENT" })),
-    ...appointments.filter((a) => a.date === date).map((a) => ({ id: a.id, time: a.time, title: a.title, color: "#ff3d5e", kind: "APPOINTMENT", sub: a.location })),
+    ...appointments.filter((a) => a.date === date).map((a) => ({ id: a.id, time: a.time, title: a.title, color: kindColor(a.kind), kind: "APPOINTMENT", sub: a.location })),
   ].sort((a, b) => a.time.localeCompare(b.time));
   const allDay = items.filter((i) => !i.time);
   const timed = items.filter((i) => i.time);
   const early = timed.filter((i) => Number(i.time.slice(0, 2)) < 6);
   const nowH = new Date().getHours();
   const tasks = date === today ? todos.filter((t) => t.scope === "daily") : [];
+  const due = dueItems(todos, folders);
+  const dueHere = due.filter((x) => x.due === date);
+  const overdue = date === today ? due.filter((x) => !x.done && x.due < today) : [];
+  const weekly = date === today ? todos.filter((t) => t.scope === "weekly" && !t.done && !t.due).slice(0, 6) : [];
+  const toggleTodo = (id: string) => setTodos((all) => all.map((x) => (x.id === id ? { ...x, done: !x.done } : x)));
+  const toggleDue = (x: DueItem) => x.source === "todo" ? toggleTodo(x.id)
+    : setFolders((all) => all.map((f) => f.id !== x.folderId ? f : { ...f, items: f.items.map((i) => (i.id === x.id ? { ...i, done: !i.done } : i)) }));
+  const dueRow = (x: DueItem) => (
+    <li className={`mini-row ${x.done ? "struck" : ""}`} key={x.id}>
+      <button className={`check ${x.done ? "on" : ""}`} aria-label={`Toggle ${x.text}`} onClick={() => toggleDue(x)}>{x.done && "✓"}</button>
+      <span className="dot" style={{ background: x.color, boxShadow: `0 0 8px ${x.color}` }} />{x.text}
+      {x.source === "folder" ? <button className="meta link-meta" onClick={() => openFolder(x.folderId!)}>{x.folderName}</button> : <span className="meta">{dueLabel(x.due, today)}</span>}
+    </li>
+  );
 
   useEffect(() => {
     const el = scroller.current; if (!el) return;
@@ -53,11 +69,12 @@ export default function DayBreakdown({ date, setDate, events, appointments, todo
         {strip.map((k) => {
           const dd = new Date(k + "T00:00");
           const n = eventsOn(events, k).length + appointments.filter((a) => a.date === k).length;
+          const nd = due.filter((x) => x.due === k && !x.done).length;
           return (
             <button key={k} className={`day-chip ${k === date ? "active" : ""} ${k === today ? "is-today" : ""}`} onClick={() => setDate(k)}>
               <span className="mono">{dd.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()}</span>
               <b className="display">{dd.getDate()}</b>
-              <span className="chip-dots">{Array.from({ length: Math.min(n, 4) }, (_, i) => <i key={i} />)}</span>
+              <span className="chip-dots">{Array.from({ length: Math.min(n, 4) }, (_, i) => <i key={i} />)}{nd > 0 && <i className="due" />}</span>
             </button>
           );
         })}
@@ -97,6 +114,40 @@ export default function DayBreakdown({ date, setDate, events, appointments, todo
               );
             })}
           </div>
+
+          <div className="refresher">
+            <div className="refresher-head">
+              <span className="display">Daily refresher</span>
+              <span className="mono">{dueHere.filter((x) => !x.done).length} DUE · {overdue.length} OVERDUE{date === today ? ` · ${tasks.filter((t) => !t.done).length} TASKS LEFT` : ""}</span>
+            </div>
+            <div className="refresher-grid">
+              <div className="ref-col" style={{ ["--c" as string]: "#ffb547" }}>
+                <div className="stat-label">DUE {date === today ? "TODAY" : "THIS DAY"}</div>
+                <ul className="mini-list">
+                  {dueHere.length === 0 && <li className="empty">Nothing due.</li>}
+                  {dueHere.map(dueRow)}
+                </ul>
+                {overdue.length > 0 && <>
+                  <div className="stat-label t-red" style={{ marginTop: "0.8rem" }}>OVERDUE</div>
+                  <ul className="mini-list">{overdue.map(dueRow)}</ul>
+                </>}
+              </div>
+              <div className="ref-col" style={{ ["--c" as string]: "var(--green)" }}>
+                <div className="stat-label">TO-DOS</div>
+                {date !== today ? <div className="empty">Your daily to-dos show on today&apos;s refresher.</div> : (
+                  <ul className="mini-list">
+                    {tasks.length + weekly.length === 0 && <li className="empty">No to-dos.</li>}
+                    {[...tasks, ...weekly].map((t) => (
+                      <li className={`mini-row ${t.done ? "struck" : ""}`} key={t.id}>
+                        <button className={`check ${t.done ? "on" : ""}`} aria-label={`Toggle ${t.text}`} onClick={() => toggleTodo(t.id)}>{t.done && "✓"}</button>
+                        {t.text}<span className="meta">{t.scope === "daily" ? (t.repeats ? "↻ DAILY" : "DAILY") : "THIS WEEK"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         <aside className="day-side">
@@ -113,16 +164,6 @@ export default function DayBreakdown({ date, setDate, events, appointments, todo
               );
             })}
           </ul>
-          <div className="stat-label" style={{ margin: "1.1rem 0 0.5rem" }}>DAILY TASKS</div>
-          {date !== today ? <div className="empty">Daily tasks show on today&apos;s breakdown.</div> : (
-            <ul className="mini-list">
-              {tasks.map((t) => (
-                <li className={`mini-row ${t.done ? "struck" : ""}`} key={t.id}>
-                  <span className={`check ${t.done ? "on" : ""}`}>{t.done && "✓"}</span>{t.text}
-                </li>
-              ))}
-            </ul>
-          )}
         </aside>
       </div>
     </div>

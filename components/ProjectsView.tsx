@@ -1,23 +1,22 @@
 "use client";
 import { useState } from "react";
 import { dayKey } from "@/lib/useStoredState";
-import { Project, ProjectCategory, uid } from "@/lib/types";
+import { CustomOption, Project, ProjectCategory, uid } from "@/lib/types";
+import { BASE_PROJECT, hashColor, projectCats } from "@/lib/options";
+import AddOption from "./AddOption";
 
-const CATS: { id: ProjectCategory; label: string; color: string; glyph: string }[] = [
-  { id: "Coding", label: "Coding", color: "#3da2ff", glyph: "</>" },
-  { id: "Venture", label: "Ventures", color: "#9b6bff", glyph: "$" },
-  { id: "Learning", label: "Learning", color: "#22f08a", glyph: "∑" },
-  { id: "Other", label: "Other", color: "#ff3d5e", glyph: "✦" },
-];
 const STATUS_CLASS = { Idea: "calm", Building: "", Live: "good", Paused: "muted" } as const;
 const STATUSES = Object.keys(STATUS_CLASS) as Project["status"][];
 const host = (u: string) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return u; } };
 const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : `https://${u}`);
 
-export default function ProjectsView({ projects, setProjects }: {
+export default function ProjectsView({ projects, setProjects, options, setOptions }: {
   projects: Project[]; setProjects: (fn: (p: Project[]) => Project[]) => void;
+  options: CustomOption[]; setOptions: (fn: (o: CustomOption[]) => CustomOption[]) => void;
 }) {
-  const [filter, setFilter] = useState<ProjectCategory | "All">("All");
+  const CATS = projectCats(options);
+  const catOf = (id: string) => CATS.find((c) => c.id === id) ?? { id, label: id, color: hashColor(id), glyph: id.slice(0, 1).toUpperCase() };
+  const [filter, setFilter] = useState<ProjectCategory>("All");
   const [adding, setAdding] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", url: "", category: "Coding" as ProjectCategory, description: "" });
@@ -38,10 +37,19 @@ export default function ProjectsView({ projects, setProjects }: {
       <section className="card c-12">
         <div className="card-head" style={{ flexWrap: "wrap" }}>
           <div className="chip-row">
-            {(["All", ...CATS.map((c) => c.id)] as const).map((c) => {
+            {["All", ...CATS.map((c) => c.id)].map((c) => {
               const n = c === "All" ? projects.length : projects.filter((p) => p.category === c).length;
-              return <button key={c} className={`filter-chip ${filter === c ? "active" : ""}`} onClick={() => setFilter(c)}>{c === "Venture" ? "Ventures" : c} <span className="mono">{n}</span></button>;
+              const custom = options.find((o) => o.list === "project" && o.label === c && !BASE_PROJECT.some((b) => b.id === c));
+              return (
+                <span key={c} className="chip-wrap">
+                  <button className={`filter-chip ${filter === c ? "active" : ""}`} onClick={() => setFilter(c)}>{c === "Venture" ? "Ventures" : c} <span className="mono">{n}</span></button>
+                  {custom && <button className="chip-x" aria-label={`Remove ${c} category`} title="Remove this category (projects keep it)"
+                    onClick={() => { setOptions((all) => all.filter((o) => o.id !== custom.id)); if (filter === c) setFilter("All"); }}>×</button>}
+                </span>
+              );
             })}
+            <AddOption label="Add category" existing={CATS.map((c) => c.id)}
+              onAdd={(label, color) => setOptions((all) => [...all, { id: uid(), list: "project", label, color }])} />
           </div>
           <button className="pill-btn solid" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "+ Add project"}</button>
         </div>
@@ -61,7 +69,7 @@ export default function ProjectsView({ projects, setProjects }: {
         <div className="project-grid">
           {shown.length === 0 && <div className="empty">No projects here yet.</div>}
           {shown.map((p, i) => {
-            const cat = CATS.find((c) => c.id === p.category)!;
+            const cat = catOf(p.category);
             const editing = editId === p.id;
             return (
               <article className="project" key={p.id} style={{ ["--c" as string]: cat.color, animationDelay: `${i * 50}ms` }}>

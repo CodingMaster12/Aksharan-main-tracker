@@ -5,9 +5,10 @@ import DayBreakdown from "./DayBreakdown";
 import TodoCard, { SCOPES } from "./TodoCard";
 import HabitCard, { streak } from "./HabitCard";
 import VaultCard from "./VaultCard";
-import FoldersCard from "./FoldersCard";
+import FoldersView, { FolderPage } from "./FoldersView";
 import ProjectsView from "./ProjectsView";
-import AppointmentsView, { countdown, KIND_COLOR } from "./AppointmentsView";
+import AppointmentsView, { countdown } from "./AppointmentsView";
+import { apptKinds, kindColor as kindColorOf } from "@/lib/options";
 import Jarvis from "./Jarvis";
 import TouchIdRow from "./TouchIdRow";
 import BackupRow from "./BackupRow";
@@ -19,7 +20,7 @@ import { Icon, IconName } from "./icons";
 import { dayKey } from "@/lib/useStoredState";
 import { useCloudTable, useSyncState } from "@/lib/useCloudTable";
 import { supabase } from "@/lib/supabase";
-import { Appointment, CalEvent, Folder, Habit, Project, Todo, eventsOn } from "@/lib/types";
+import { Appointment, CalEvent, CustomOption, Folder, Habit, Project, Todo, dueItems, dueLabel, eventsOn } from "@/lib/types";
 
 type TabId = "home" | "calendar" | "appointments" | "tasks" | "habits" | "projects" | "folders" | "vault";
 type Tab = { id: TabId; label: string; icon: IconName; title: string; color: string };
@@ -30,9 +31,14 @@ const TABS: Tab[] = [
   { id: "tasks", label: "To-do", icon: "tasks", title: "To-do list", color: "#22f08a" },
   { id: "habits", label: "Habits", icon: "habits", title: "Habit tracker", color: "#3da2ff" },
   { id: "projects", label: "Projects", icon: "projects", title: "Projects", color: "#9b6bff" },
-  { id: "folders", label: "Folders", icon: "folders", title: "Active folders", color: "#ff3d5e" },
+  { id: "folders", label: "Folders", icon: "folders", title: "Folders", color: "#ff3d5e" },
   { id: "vault", label: "Vault", icon: "vault", title: "Private vault", color: "#9b6bff" },
 ];
+// Small blocks that drift up behind the page (fixed layout so it never jumps).
+const AMBIENT = Array.from({ length: 16 }, (_, i) => ({
+  x: (i * 61) % 100, s: 5 + ((i * 7) % 9), d: 18 + ((i * 11) % 16), w: -((i * 13) % 30),
+  c: ["#3da2ff", "#9b6bff", "#22f08a", "#ff3d5e"][i % 4],
+}));
 const MOBILE_MAIN: TabId[] = ["home", "calendar", "tasks", "habits"];
 
 function greeting(h: number) {
@@ -51,6 +57,7 @@ const fmtTime = (t: string) => {
 export default function Dashboard() {
   const [mounted, setMounted] = useState(false);
   const [tab, setTab] = useState<TabId>("home");
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [now, setNow] = useState(new Date());
@@ -62,7 +69,10 @@ export default function Dashboard() {
   const [folders, setFolders, l4] = useCloudTable<Folder>("folders");
   const [projects, setProjects, l5] = useCloudTable<Project>("projects");
   const [appointments, setAppointments, l6] = useCloudTable<Appointment>("appointments");
-  const ready = l1 && l2 && l3 && l4 && l5 && l6;
+  const [options, setOptions, l7] = useCloudTable<CustomOption>("options");
+  const ready = l1 && l2 && l3 && l4 && l5 && l6 && l7;
+  const kinds = apptKinds(options);
+  const kindColor = (k: string) => kindColorOf(kinds, k);
   const sync = useSyncState();
   const voice = useJarvis();
 
@@ -70,8 +80,10 @@ export default function Dashboard() {
     setMounted(true);
     supabase.from("vault").select("user_id").maybeSingle().then(({ data }) => setVaultSet(!!data));
     const fromHash = () => {
-      const h = window.location.hash.slice(1) as TabId;
-      setTab(TABS.some((t) => t.id === h) ? h : "home");
+      const h = window.location.hash.slice(1);
+      if (h.startsWith("folder/")) { setTab("folders"); setFolderId(decodeURIComponent(h.slice(7))); return; }
+      setFolderId(null);
+      setTab(TABS.some((t) => t.id === h) ? (h as TabId) : "home");
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
@@ -101,11 +113,14 @@ export default function Dashboard() {
     }));
   }, [todos, ready, todayKey, setTodos]);
 
-  const go = (id: TabId) => {
-    if (window.location.hash !== `#${id}`) window.location.hash = id;
-    setTab(id); setMoreOpen(false);
+  const go = (target: string) => {
+    if (window.location.hash !== `#${target}`) window.location.hash = target;
+    if (target.startsWith("folder/")) { setTab("folders"); setFolderId(target.slice(7)); }
+    else { setTab(target as TabId); setFolderId(null); }
+    setMoreOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  const openFolder = (id: string) => go(`folder/${id}`);
   const today = dayKey(now);
   const daily = todos.filter((t) => t.scope === "daily");
   const dailyDone = daily.filter((t) => t.done).length;
@@ -117,7 +132,19 @@ export default function Dashboard() {
   const upcomingAppts = appointments.filter((a) => a.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const todayAppts = upcomingAppts.filter((a) => a.date === today);
   const latestProject = [...projects].sort((a, b) => b.addedAt.localeCompare(a.addedAt))[0];
+  const due = dueItems(todos, folders);
+  const openDue = due.filter((d) => !d.done);
+  const dueToday = openDue.filter((d) => d.due <= today);
+  const openFolderObj = folderId ? folders.find((f) => f.id === folderId) : undefined;
   const current = TABS.find((t) => t.id === tab)!;
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const briefParts = [
+    `${plural(daily.length - dailyDone, "daily task")} left`,
+    `${plural(todayEvents.length, "event")} and ${plural(todayAppts.length, "appointment")} today`,
+    `${plural(habits.length - habitsDone, "habit")} to log`,
+    ...(dueToday.length ? [`${plural(dueToday.length, "thing")} due`] : []),
+  ];
+  const brief = briefParts.slice(0, -1).join(", ") + ", and " + briefParts[briefParts.length - 1];
   const counts: Partial<Record<TabId, number>> = {
     tasks: openTodos.length, calendar: todayEvents.length, folders: activeFolders.length,
     appointments: upcomingAppts.length, projects: projects.length,
@@ -127,10 +154,10 @@ export default function Dashboard() {
   const tiles: { id: TabId; big: string; sub: string; bar?: number }[] = [
     { id: "calendar", big: `${todayEvents.length}`, sub: todayEvents[0] ? `events today · next: ${todayEvents[0].title}` : "events today" },
     { id: "appointments", big: `${upcomingAppts.length}`, sub: upcomingAppts[0] ? `upcoming · ${upcomingAppts[0].title} ${countdown(upcomingAppts[0], now)}` : "upcoming" },
-    { id: "tasks", big: `${dailyDone}/${daily.length}`, sub: "daily tasks done", bar: pct(dailyDone, daily.length) },
+    { id: "tasks", big: `${dailyDone}/${daily.length}`, sub: openDue.length ? `daily tasks done · ${dueToday.length} due now, ${openDue.length} deadlines` : "daily tasks done", bar: pct(dailyDone, daily.length) },
     { id: "habits", big: `${habitsDone}/${habits.length}`, sub: `logged today · best streak ${bestStreak}d`, bar: pct(habitsDone, habits.length) },
     { id: "projects", big: `${projects.length}`, sub: latestProject ? `saved · latest: ${latestProject.name}` : "saved" },
-    { id: "folders", big: `${activeFolders.length}`, sub: "active folders" },
+    { id: "folders", big: `${activeFolders.length}`, sub: `active folders · ${folders.reduce((n, f) => n + f.items.filter((i) => !i.done).length, 0)} open tasks` },
     { id: "vault", big: vaultSet ? "LOCKED" : "SET UP", sub: vaultSet ? "encrypted, saved to the cloud" : "create your master password" },
   ];
 
@@ -140,6 +167,9 @@ export default function Dashboard() {
     <div className="app">
       <div className="scroll-glow" aria-hidden />
       <div className="scroll-meter" aria-hidden />
+      <div className="ambient" aria-hidden>
+        {AMBIENT.map((b, i) => <i key={i} style={{ left: `${b.x}%`, ["--s" as string]: `${b.s}px`, ["--d" as string]: `${b.d}s`, ["--w" as string]: `${b.w}s`, ["--c" as string]: b.c }} />)}
+      </div>
 
       <aside className="sidebar">
         <button className="brand" onClick={() => go("home")}>
@@ -170,8 +200,8 @@ export default function Dashboard() {
       <main className="main">
         <header className="topbar">
           <div>
-            <div className="crumb mono">J.A.R.V.I.S // {current.label.toUpperCase()}</div>
-            <h1 className="page-title display grad-text">{current.title}</h1>
+            <div className="crumb mono">J.A.R.V.I.S // {current.label.toUpperCase()}{openFolderObj ? " // FOLDER" : ""}</div>
+            <h1 className="page-title display grad-text">{openFolderObj ? openFolderObj.name || "Folder" : current.title}</h1>
           </div>
           <div className="top-right">
             <button className="chip mono search-chip" onClick={() => setSearchOpen(true)} title="Search everything (⌘K)">⌕ SEARCH <kbd>⌘K</kbd></button>
@@ -183,17 +213,14 @@ export default function Dashboard() {
           </div>
         </header>
 
-        <div className="view" key={tab}>
+        <div className="view" key={tab + (folderId ?? "")}>
           {tab === "home" && (
             <div className="grid">
               <section className="card hero">
                 <div>
                   <div className="eyebrow">{now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</div>
                   <h1 className="display">{greeting(now.getHours())}.<br /><span className="accent grad-text">All systems ready.</span></h1>
-                  <p className="lead">
-                    {daily.length - dailyDone} daily tasks left, {todayEvents.length} events and {todayAppts.length} appointment{todayAppts.length === 1 ? "" : "s"} today,
-                    and {habits.length - habitsDone} habits to log. Click the emblem or press ⌘J to talk to me.
-                  </p>
+                  <p className="lead">{brief}. Click the emblem or press ⌘J to talk to me.</p>
                   <div className="hero-actions">
                     <button className="pill-btn solid" onClick={() => go("tasks")}>Today&apos;s tasks</button>
                     <button className="ghost-btn lg" onClick={() => go("calendar")}>Day breakdown</button>
@@ -224,13 +251,16 @@ export default function Dashboard() {
               <section className="card c-4">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Today</div><button className="link-btn" onClick={() => go("calendar")}>Breakdown →</button></div>
                 <ul className="mini-list">
-                  {todayEvents.length === 0 && todayAppts.length === 0 && <li className="empty">Nothing scheduled.</li>}
+                  {todayEvents.length === 0 && todayAppts.length === 0 && dueToday.length === 0 && <li className="empty">Nothing scheduled.</li>}
                   {[...todayEvents.map((e) => ({ id: e.id, t: e.time, title: e.title, c: e.color })),
-                    ...todayAppts.map((a) => ({ id: a.id, t: a.time, title: a.title, c: KIND_COLOR[a.kind] }))]
+                    ...todayAppts.map((a) => ({ id: a.id, t: a.time, title: a.title, c: kindColor(a.kind) }))]
                     .sort((a, b) => a.t.localeCompare(b.t))
                     .map((e) => (
                       <li className="mini-row" key={e.id}><span className="dot" style={{ background: e.c, boxShadow: `0 0 8px ${e.c}` }} />{e.title}<span className="meta">{fmtTime(e.t)}</span></li>
                     ))}
+                  {dueToday.map((d) => (
+                    <li className="mini-row" key={"due" + d.id}><span className="dot" style={{ background: "#ffb547", boxShadow: "0 0 8px #ffb547" }} />{d.text}<span className={`meta ${d.due < today ? "t-red" : "t-amber"}`}>{dueLabel(d.due, today).toUpperCase()}</span></li>
+                  ))}
                 </ul>
               </section>
 
@@ -277,12 +307,13 @@ export default function Dashboard() {
 
           {tab === "calendar" && (
             <div className="grid">
-              <div className="c-8"><CalendarCard events={events} setEvents={setEvents} appointments={appointments} selected={selectedDay} setSelected={setSelectedDay} /></div>
+              <div className="c-8"><CalendarCard events={events} setEvents={setEvents} appointments={appointments} selected={selectedDay} setSelected={setSelectedDay} due={due} kindColor={kindColor} /></div>
               <section className="card c-4">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--purple)" }} />Next 7 days</div></div>
                 <ul className="mini-list">
                   {[...Array.from({ length: 8 }, (_, i) => dayKey(new Date(now.getTime() + i * 864e5))).flatMap((k) => eventsOn(events, k)).map((e) => ({ id: e.id + e.date, date: e.date, time: e.time, title: e.title, c: e.color })),
-                    ...appointments.map((a) => ({ id: a.id, date: a.date, time: a.time, title: a.title, c: KIND_COLOR[a.kind] }))]
+                    ...appointments.map((a) => ({ id: a.id, date: a.date, time: a.time, title: a.title, c: kindColor(a.kind) })),
+                    ...openDue.map((d) => ({ id: "due" + d.id, date: d.due, time: "", title: `Due: ${d.text}`, c: "#ffb547" }))]
                     .filter((e) => e.date >= today && e.date <= dayKey(new Date(now.getTime() + 7 * 864e5)))
                     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
                     .map((e) => (
@@ -296,16 +327,17 @@ export default function Dashboard() {
                 </ul>
               </section>
               <div className="c-12">
-                <DayBreakdown date={selectedDay} setDate={setSelectedDay} events={events} appointments={appointments} todos={todos} habits={habits} setHabits={setHabits} />
+                <DayBreakdown date={selectedDay} setDate={setSelectedDay} events={events} appointments={appointments} todos={todos} habits={habits} setHabits={setHabits}
+                  folders={folders} setTodos={setTodos} setFolders={setFolders} kindColor={kindColor} openFolder={openFolder} />
               </div>
             </div>
           )}
 
-          {tab === "appointments" && <AppointmentsView appointments={appointments} setAppointments={setAppointments} />}
+          {tab === "appointments" && <AppointmentsView appointments={appointments} setAppointments={setAppointments} options={options} setOptions={setOptions} />}
 
           {tab === "tasks" && (
             <div className="grid">
-              <div className="c-8"><TodoCard todos={todos} setTodos={setTodos} /></div>
+              <div className="c-8"><TodoCard todos={todos} setTodos={setTodos} folders={folders} setFolders={setFolders} openFolder={openFolder} /></div>
               <section className="card c-4">
                 <div className="card-head"><div className="card-title display"><span className="icon-dot" style={{ background: "var(--green)" }} />Overview</div></div>
                 {SCOPES.map((s) => {
@@ -317,6 +349,10 @@ export default function Dashboard() {
                     </div>
                   );
                 })}
+                <div className="scope-row" style={{ ["--c" as string]: "#ffb547" }}>
+                  <span className="scope-name">Deadlines<span className="folder-meta"> · Due dates</span></span>
+                  <span className="mono">{openDue.length} open{openDue.some((d) => d.due < today) ? ` · ${openDue.filter((d) => d.due < today).length} late` : ""}</span>
+                </div>
                 <div className="spec" style={{ marginTop: "0.6rem" }}><span>Completed overall</span><span className="t-green">{todos.length - openTodos.length}</span></div>
                 <div className="spec"><span>Total tasks</span><span>{todos.length}</span></div>
               </section>
@@ -335,7 +371,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {tab === "projects" && <ProjectsView projects={projects} setProjects={setProjects} />}
+          {tab === "projects" && <ProjectsView projects={projects} setProjects={setProjects} options={options} setOptions={setOptions} />}
 
           {tab === "vault" && (
             <div className="grid">
@@ -352,18 +388,21 @@ export default function Dashboard() {
             </div>
           )}
 
-          {tab === "folders" && <FoldersCard folders={folders} setFolders={setFolders} />}
+          {tab === "folders" && !folderId && <FoldersView folders={folders} setFolders={setFolders} open={openFolder} />}
+          {tab === "folders" && folderId && (openFolderObj
+            ? <FolderPage key={openFolderObj.id} folder={openFolderObj} setFolders={setFolders} setTodos={setTodos} back={() => go("folders")} />
+            : <div className="card empty">That folder no longer exists. <button className="link-btn" onClick={() => go("folders")}>All folders →</button></div>)}
         </div>
       </main>
 
       <JarvisConsole
-        data={{ todos, events, habits, folders, projects, appointments }}
+        data={{ todos, events, habits, folders, projects, appointments, options }}
         setters={{ setTodos, setEvents, setHabits, setFolders, setProjects, setAppointments }}
-        navigate={(t, day) => { if (day) setSelectedDay(day); go(t as TabId); }} />
+        navigate={(t, day) => { if (day) setSelectedDay(day); go(t); }} openFolder={openFolder} />
 
       <SearchPalette open={searchOpen} setOpen={setSearchOpen} todos={todos} events={events} appointments={appointments}
         habits={habits} projects={projects} folders={folders}
-        onPick={(t, day) => { if (day) setSelectedDay(day); go(t as TabId); }} />
+        onPick={(t, day) => { if (day) setSelectedDay(day); go(t); }} />
 
       <nav className="bottom-nav">
         {MOBILE_MAIN.map((id) => {
