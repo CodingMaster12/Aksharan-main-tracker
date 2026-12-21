@@ -15,7 +15,8 @@ const OWNER_EMAIL = "owner@jarvis.local";
 const ORIGINS = ["https://jarvis-delta-six-45.vercel.app", "http://localhost:3000"];
 
 const cors = (origin: string) => ({
-  "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0],
+  // Echo the caller's origin so a wrong-address visit gets a readable error, not a silent CORS block.
+  "Access-Control-Allow-Origin": origin || ORIGINS[0],
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(body), { status, headers: { ...cors(origin), "Content-Type": "application/json" } });
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  if (!ORIGINS.includes(origin)) return json({ error: "Touch ID isn't enabled for this site address." }, 403);
+  if (!ORIGINS.includes(origin)) return json({ error: `Touch ID only works at ${new URL(ORIGINS[0]).hostname}.` }, 403);
   const rpID = new URL(origin).hostname;
 
   try {
@@ -59,6 +60,7 @@ Deno.serve(async (req) => {
           userID: new TextEncoder().encode(user.id), attestationType: "none",
           excludeCredentials: (existing ?? []).map((c) => ({ id: c.id, transports: c.transports })),
           authenticatorSelection: { residentKey: "preferred", userVerification: "required", authenticatorAttachment: "platform" },
+          timeout: 120_000, // plenty of time to reach the sensor
         });
         const { data: ch, error: e2 } = await admin.from("passkey_challenges")
           .insert({ challenge: options.challenge, kind: "register", user_id: user.id }).select("id").single();
@@ -87,7 +89,7 @@ Deno.serve(async (req) => {
       const { data: keys } = await admin.from("passkeys").select("id, transports");
       if (!keys?.length) return json({ error: "Touch ID isn't set up yet. Sign in with your password, then use \"Set up Touch ID\"." }, 404);
       const options = await generateAuthenticationOptions({
-        rpID, userVerification: "required",
+        rpID, userVerification: "required", timeout: 120_000,
         allowCredentials: keys.map((k) => ({ id: k.id, transports: k.transports })),
       });
       const { data: ch, error } = await admin.from("passkey_challenges")

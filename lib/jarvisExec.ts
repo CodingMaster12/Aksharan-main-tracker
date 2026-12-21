@@ -1,6 +1,7 @@
 "use client";
 // Runs J.A.R.V.I.S tool calls against the planner's live data in the browser.
-import { Appointment, CalEvent, Folder, Habit, Project, Todo, eventsOn, uid } from "./types";
+import { Appointment, CalEvent, CustomOption, Folder, Habit, Project, Todo, dueItems, eventsOn, uid } from "./types";
+import { BASE_APPT, BASE_PROJECT } from "./options";
 import { dayKey } from "./useStoredState";
 import { streak } from "@/components/HabitCard";
 import type { Section } from "./jarvisTools";
@@ -8,6 +9,7 @@ import type { Section } from "./jarvisTools";
 type Setter<T> = (fn: (prev: T[]) => T[]) => void;
 export type PlannerData = {
   todos: Todo[]; events: CalEvent[]; habits: Habit[]; folders: Folder[]; projects: Project[]; appointments: Appointment[];
+  options?: CustomOption[];
 };
 export type PlannerSetters = {
   setTodos: Setter<Todo>; setEvents: Setter<CalEvent>; setHabits: Setter<Habit>;
@@ -18,6 +20,8 @@ export type ExecEnv = {
   set: PlannerSetters;
   confirm: (question: string) => Promise<boolean>;
   navigate: (tab: string, date?: string) => void;
+  /** Open one folder's own page. */
+  openFolder?: (id: string) => void;
   /** Called as J.A.R.V.I.S works on an item, so the screen can jump to it and highlight it. */
   touched?: (section: Section, label: string, date?: string) => void;
 };
@@ -32,16 +36,23 @@ const fail = (msg: string): never => { throw new Error(msg); };
 const ALLOWED: Record<Section, string[]> = {
   events: ["title", "date", "time", "repeat", "color"],
   appointments: ["title", "date", "time", "location", "kind", "notes"],
-  todos: ["text", "scope", "repeats"],
+  todos: ["text", "scope", "repeats", "due"],
   habits: ["name", "goal"],
   projects: ["name", "url", "category", "description", "status"],
   folders: ["name", "status", "notes"],
 };
 const ENUMS: Record<string, readonly string[]> = {
-  repeat: ["none", "daily", "weekly", "monthly"], kind: ["Medical", "School", "Work", "Personal"],
-  scope: ["daily", "weekly", "long"], category: ["Coding", "Venture", "Learning", "Other"],
+  repeat: ["none", "daily", "weekly", "monthly"],
+  scope: ["daily", "weekly", "long"],
   status: ["Idea", "Building", "Live", "Paused", "Active", "Urgent", "Ongoing", "Done"],
 };
+const apptTypes = (env: ExecEnv) => [...Object.keys(BASE_APPT), ...(env.data().options ?? []).filter((o) => o.list === "appointment").map((o) => o.label)];
+const projectTypes = (env: ExecEnv) => [...BASE_PROJECT.map((b) => b.id), ...(env.data().options ?? []).filter((o) => o.list === "project").map((o) => o.label)];
+/** Match a spoken type to an existing one (any case); fall back to the default. */
+function pickLabel(v: unknown, list: string[], dflt: string) {
+  const want = typeof v === "string" ? v.trim().toLowerCase() : "";
+  return list.find((x) => x.toLowerCase() === want) ?? list.find((x) => want && (x.toLowerCase().startsWith(want) || want.startsWith(x.toLowerCase()))) ?? dflt;
+}
 const labelOf = (section: Section, item: Record<string, unknown>) => String(item.title ?? item.text ?? item.name ?? "that item");
 
 function cleanChanges(section: Section, changes: Record<string, unknown>) {
@@ -49,13 +60,15 @@ function cleanChanges(section: Section, changes: Record<string, unknown>) {
   for (const [k, v] of Object.entries(changes ?? {})) {
     if (!ALLOWED[section].includes(k)) fail(`Field "${k}" can't be changed on ${section}.`);
     if (k === "date" && !isDate(v)) fail("date must be YYYY-MM-DD");
+    if (k === "due") { if (v === "" || v === null) { out.due = undefined; continue; } if (!isDate(v)) fail("due must be YYYY-MM-DD or empty"); }
+    if ((k === "kind" || k === "category") && (typeof v !== "string" || !v.trim() || v.length > 40)) fail(`${k} must be a short name`);
     if (k === "time" && !isTime(v)) fail("time must be HH:MM or empty");
     if (ENUMS[k] && !ENUMS[k].includes(v as string)) fail(`Invalid ${k}: ${String(v)}`);
     if (k === "repeats" && typeof v !== "boolean") fail("repeats must be true or false");
     if (k === "goal" && !(Number.isInteger(v) && (v as number) > 0)) fail("goal must be a positive whole number");
     out[k] = typeof v === "string" ? v.trim().slice(0, 2000) : v;
   }
-  if (!Object.keys(out).length) fail("No changes given.");
+  if (!Object.keys(out).length && !("due" in out)) fail("No changes given.");
   return out;
 }
 
@@ -90,7 +103,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const title = str(input.title) || fail("title is required");
       const date = isDate(input.date) ? input.date : fail("date must be YYYY-MM-DD");
       const time = input.time === undefined ? "" : isTime(input.time) ? input.time : fail("time must be HH:MM");
-      const kind = oneOf(input.kind, ["Medical", "School", "Work", "Personal"] as const, "Personal");
+      const kind = pickLabel(input.kind, apptTypes(env), "Personal");
       const id = uid();
       env.set.setAppointments((all) => [...all, { id, title, date, time, kind, location: str(input.location), notes: str(input.notes, 2000) }]);
       env.touched?.("appointments", title, date);
@@ -100,9 +113,10 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const text = str(input.text) || fail("text is required");
       const scope = oneOf(input.scope, ["daily", "weekly", "long"] as const, "daily");
       const id = uid();
-      env.set.setTodos((all) => [...all, { id, text, scope, done: false, repeats: input.repeats === true && scope === "daily" }]);
+      const due = input.due === undefined || input.due === "" ? undefined : isDate(input.due) ? input.due : fail("due must be YYYY-MM-DD");
+      env.set.setTodos((all) => [...all, { id, text, scope, done: false, repeats: input.repeats === true && scope === "daily", ...(due ? { due } : {}) }]);
       env.touched?.("todos", text);
-      return `Added ${scope} to-do "${text}". id ${id}`;
+      return `Added ${scope} to-do "${text}"${due ? ", due " + due : ""}. id ${id}`;
     }
     case "add_habit": {
       const name = str(input.name) || fail("name is required");
@@ -117,7 +131,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const id = uid();
       env.set.setProjects((all) => [...all, {
         id, name, url: str(input.url), description: str(input.description, 2000), addedAt: today,
-        category: oneOf(input.category, ["Coding", "Venture", "Learning", "Other"] as const, "Other"),
+        category: pickLabel(input.category, projectTypes(env), "Other"),
         status: oneOf(input.status, ["Idea", "Building", "Live", "Paused"] as const, "Idea"),
       }]);
       env.touched?.("projects", name);
@@ -127,7 +141,7 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
       const name = str(input.name) || fail("name is required");
       const id = uid();
       env.set.setFolders((all) => [...all, {
-        id, name, color: COLORS[all.length % 3], notes: str(input.notes, 4000), items: [],
+        id, name, color: COLORS[all.length % 3], notes: str(input.notes, 4000), items: [], journal: [], links: [],
         status: oneOf(input.status, ["Active", "Urgent", "Ongoing", "Paused", "Done"] as const, "Active"),
       }]);
       env.touched?.("folders", name);
@@ -136,9 +150,41 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
     case "add_folder_item": {
       const f = find(env, "folders", str(input.folder_id)) as Folder;
       const text = str(input.text) || fail("text is required");
-      env.set.setFolders((all) => all.map((x) => (x.id === f.id ? { ...x, items: [...x.items, { id: uid(), text, done: false }] } : x)));
-      env.touched?.("folders", text);
-      return `Added "${text}" to folder "${f.name}".`;
+      const due = input.due === undefined || input.due === "" ? undefined : isDate(input.due) ? input.due : fail("due must be YYYY-MM-DD");
+      const id = uid();
+      env.set.setFolders((all) => all.map((x) => (x.id === f.id ? { ...x, items: [...x.items, { id, text, done: false, ...(due ? { due } : {}) }] } : x)));
+      env.openFolder?.(f.id); env.touched?.("folders", text);
+      return `Added "${text}" to folder "${f.name}"${due ? ", due " + due : ""}. id ${id}`;
+    }
+    case "update_folder_item": {
+      const f = find(env, "folders", str(input.folder_id)) as Folder;
+      const it = f.items.find((i) => i.id === str(input.item_id)) ?? fail(`No task with id ${str(input.item_id)} in "${f.name}".`);
+      const p: Partial<typeof it> = {};
+      if (typeof input.text === "string" && input.text.trim()) p.text = str(input.text);
+      if (typeof input.done === "boolean") p.done = input.done;
+      if (input.due !== undefined) p.due = input.due === "" || input.due === null ? undefined : isDate(input.due) ? input.due : fail("due must be YYYY-MM-DD or empty");
+      if (!Object.keys(p).length) fail("No changes given.");
+      env.set.setFolders((all) => all.map((x) => (x.id === f.id ? { ...x, items: x.items.map((i) => (i.id === it.id ? { ...i, ...p } : i)) } : x)));
+      env.openFolder?.(f.id); env.touched?.("folders", p.text ?? it.text);
+      return `Updated "${it.text}" in "${f.name}": ${JSON.stringify(p)}`;
+    }
+    case "add_journal_entry": {
+      const f = find(env, "folders", str(input.folder_id)) as Folder;
+      const text = str(input.text, 8000) || fail("text is required");
+      const date = input.date === undefined ? today : isDate(input.date) ? input.date : fail("date must be YYYY-MM-DD");
+      env.set.setFolders((all) => all.map((x) => (x.id === f.id ? { ...x, journal: [{ id: uid(), date, text }, ...(x.journal ?? [])] } : x)));
+      env.openFolder?.(f.id);
+      return `Wrote a journal entry in "${f.name}" for ${date}.`;
+    }
+    case "add_folder_link": {
+      const f = find(env, "folders", str(input.folder_id)) as Folder;
+      let url = str(input.url, 2000) || fail("url is required");
+      if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+      try { new URL(url); } catch { fail("That isn't a valid link."); }
+      const label = str(input.label, 120);
+      env.set.setFolders((all) => all.map((x) => (x.id === f.id ? { ...x, links: [...(x.links ?? []), { id: uid(), label, url }] } : x)));
+      env.openFolder?.(f.id); if (label) env.touched?.("folders", label);
+      return `Saved link ${label || url} in "${f.name}".`;
     }
     case "set_todo_done": {
       const t = find(env, "todos", str(input.id)) as Todo;
@@ -179,6 +225,8 @@ export async function runTool(name: string, input: Record<string, unknown>, env:
     }
     case "open_tab": {
       const tab = oneOf(input.tab, ["home", "calendar", "appointments", "tasks", "habits", "projects", "folders", "vault"] as const, "home");
+      const fid = str(input.folder_id);
+      if (tab === "folders" && fid && env.data().folders.some((f) => f.id === fid)) { env.openFolder?.(fid); return "Showing that folder."; }
       env.navigate(tab, isDate(input.date) ? input.date : undefined);
       return `Showing ${tab}.`;
     }
@@ -219,7 +267,11 @@ export function snapshot(d: PlannerData) {
   }
 
   lines.push("\nTO-DOS (scope | done? | text | id):");
-  lines.push(...(d.todos.length ? d.todos.slice(0, 200).map((t) => `${t.scope}${t.repeats ? " (repeats daily)" : ""} | ${t.done ? "done" : "open"} | ${t.text} | ${t.id}`) : ["(none)"]));
+  lines.push(...(d.todos.length ? d.todos.slice(0, 200).map((t) => `${t.scope}${t.repeats ? " (repeats daily)" : ""} | ${t.done ? "done" : "open"} | ${t.text}${t.due ? " | due " + t.due : ""} | ${t.id}`) : ["(none)"]));
+
+  const open = dueItems(d.todos, d.folders).filter((x) => !x.done);
+  lines.push("\nDEADLINES, open (due | text | where):");
+  lines.push(...(open.length ? open.slice(0, 60).map((x) => `${x.due}${x.due < today ? " (OVERDUE)" : x.due === today ? " (TODAY)" : ""} | ${x.text} | ${x.source === "folder" ? "folder " + x.folderName : "to-do"}`) : ["(none)"]));
 
   lines.push("\nHABITS (name | done today? | streak | goal | id):");
   lines.push(...(d.habits.length ? d.habits.map((h) => `${h.name} | ${h.log.includes(today) ? "done today" : "not yet today"} | ${streak(h.log)} days | ${h.goal ?? "-"} | ${h.id}`) : ["(none)"]));
@@ -227,7 +279,71 @@ export function snapshot(d: PlannerData) {
   lines.push("\nPROJECTS (name | status | category | id):");
   lines.push(...(d.projects.length ? d.projects.slice(0, 80).map((p) => `${p.name} | ${p.status} | ${p.category} | ${p.id}`) : ["(none)"]));
 
-  lines.push("\nFOLDERS (name | status | open items | id):");
-  lines.push(...(d.folders.length ? d.folders.slice(0, 40).map((f) => `${f.name} | ${f.status} | ${f.items.filter((i) => !i.done).map((i) => i.text).join("; ") || "-"} | ${f.id}`) : ["(none)"]));
+  lines.push("\nFOLDERS (name | status | journal entries | links | id), each followed by its tasks (done? | text | due | item id):");
+  if (!d.folders.length) lines.push("(none)");
+  d.folders.slice(0, 40).forEach((f) => {
+    lines.push(`${f.name} | ${f.status} | ${(f.journal ?? []).length} | ${(f.links ?? []).map((l) => l.label || l.url).join("; ") || "-"} | ${f.id}`);
+    f.items.slice(0, 40).forEach((i) => lines.push(`  - ${i.done ? "done" : "open"} | ${i.text} | ${i.due ?? "-"} | ${i.id}`));
+  });
+
+  const own = d.options ?? [];
+  lines.push(`\nAPPOINTMENT TYPES: ${[...Object.keys(BASE_APPT), ...own.filter((o) => o.list === "appointment").map((o) => o.label)].join(", ")}`);
+  lines.push(`PROJECT CATEGORIES: ${[...BASE_PROJECT.map((b) => b.id), ...own.filter((o) => o.list === "project").map((o) => o.label)].join(", ")}`);
   return lines.join("\n");
+}
+
+// ---- Plan overview: what each planned tool call will do, in plain words ----
+const niceDate = (k: unknown) => {
+  if (!isDate(k)) return "";
+  const today = dayKey(new Date());
+  const tomorrow = dayKey(new Date(Date.now() + 864e5));
+  if (k === today) return "today";
+  if (k === tomorrow) return "tomorrow";
+  const d = new Date(k + "T00:00");
+  const days = (d.getTime() - new Date(today + "T00:00").getTime()) / 864e5;
+  return d.toLocaleDateString(undefined, days > 0 && days < 7 ? { weekday: "long" } : { weekday: "short", month: "short", day: "numeric" });
+};
+const niceTime = (t: unknown) => {
+  if (typeof t !== "string" || !isTime(t) || !t) return "";
+  const [h, m] = t.split(":").map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+};
+const when = (date: unknown, time: unknown) => [niceDate(date), niceTime(time) && "at " + niceTime(time)].filter(Boolean).join(" ") || "";
+
+export type PlanStep = { icon: string; text: string; danger?: boolean; quiet?: boolean };
+
+/** Describe one planned tool call for the confirm screen. */
+export function describeCall(name: string, i: Record<string, unknown>, d: PlannerData): PlanStep {
+  const q = (v: unknown) => `“${String(v ?? "").trim()}”`;
+  const byId = <T extends { id: string }>(list: T[], id: unknown) => list.find((x) => x.id === id);
+  const folder = byId(d.folders, i.folder_id);
+  const sectionList = (s: unknown) => (d as unknown as Record<string, { id: string }[]>)[String(s)] ?? [];
+  const label = (s: unknown, id: unknown) => { const it = byId(sectionList(s), id) as Record<string, unknown> | undefined; return it ? String(it.title ?? it.text ?? it.name) : "an item"; };
+  switch (name) {
+    case "add_event": return { icon: "◷", text: `Add event ${q(i.title)} ${when(i.date, i.time) || ""}${i.repeat && i.repeat !== "none" ? `, repeating ${i.repeat}` : ""}`.trim() };
+    case "add_appointment": return { icon: "✚", text: `Book ${q(i.title)} ${when(i.date, i.time)}${i.location ? ` at ${i.location}` : ""} · ${i.kind ?? "Personal"}` };
+    case "add_todo": return { icon: "☐", text: `Add ${i.scope === "long" ? "long-term" : i.scope ?? "daily"} to-do ${q(i.text)}${isDate(i.due) ? `, due ${niceDate(i.due)}` : ""}${i.repeats ? ", repeating daily" : ""}` };
+    case "add_habit": return { icon: "↻", text: `Start tracking habit ${q(i.name)}${i.goal ? ` (goal ${i.goal} days)` : ""}` };
+    case "add_project": return { icon: "</>", text: `Save project ${q(i.name)}${i.category ? ` in ${i.category}` : ""}` };
+    case "add_folder": return { icon: "▣", text: `Create folder ${q(i.name)}` };
+    case "add_folder_item": return { icon: "▣", text: `Add task ${q(i.text)} to ${folder ? q(folder.name) : "a folder"}${isDate(i.due) ? `, due ${niceDate(i.due)}` : ""}` };
+    case "update_folder_item": {
+      const it = folder?.items.find((x) => x.id === i.item_id);
+      const bits = [typeof i.done === "boolean" ? (i.done ? "tick off" : "untick") : "", typeof i.text === "string" ? `rename to ${q(i.text)}` : "",
+        i.due !== undefined ? (i.due ? `due ${niceDate(i.due)}` : "clear due date") : ""].filter(Boolean).join(", ");
+      return { icon: "▣", text: `${it ? q(it.text) : "Folder task"}: ${bits || "update"}` };
+    }
+    case "add_journal_entry": return { icon: "✎", text: `Journal in ${folder ? q(folder.name) : "a folder"}: ${q(String(i.text ?? "").slice(0, 90))}` };
+    case "add_folder_link": return { icon: "↗", text: `Save link ${i.label ? q(i.label) : String(i.url)} in ${folder ? q(folder.name) : "a folder"}` };
+    case "set_todo_done": return { icon: "✓", text: `${i.done === false ? "Untick" : "Tick off"} ${q(label("todos", i.id))}` };
+    case "log_habit": return { icon: "✓", text: `${i.done === false ? "Unlog" : "Log"} ${q(label("habits", i.id))}${isDate(i.date) ? ` for ${niceDate(i.date)}` : " for today"}` };
+    case "update_item": {
+      const ch = Object.entries((i.changes as Record<string, unknown>) ?? {}).map(([k, v]) =>
+        k === "date" || k === "due" ? `${k} → ${v ? niceDate(v) : "none"}` : k === "time" ? `time → ${niceTime(v) || "all day"}` : `${k} → ${String(v)}`).join(", ");
+      return { icon: "✎", text: `Change ${q(label(i.section, i.id))}: ${ch}` };
+    }
+    case "delete_item": return { icon: "✕", text: `Delete ${q(label(i.section, i.id))}`, danger: true };
+    case "open_tab": return { icon: "→", text: `Show ${i.tab}`, quiet: true };
+    default: return { icon: "•", text: name };
+  }
 }

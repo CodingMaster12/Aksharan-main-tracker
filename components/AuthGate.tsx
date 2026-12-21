@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { OWNER_EMAIL, ownerFn, supabase } from "@/lib/supabase";
-import { signInWithTouchId, touchIdMessage, touchIdSupported } from "@/lib/passkey";
+import { TOUCH_ID_HOST, prepareTouchIdLogin, signInWithTouchId, touchIdMessage, touchIdSupported, touchIdWrongSite } from "@/lib/passkey";
 import Dashboard from "./Dashboard";
 
 export default function AuthGate() {
@@ -37,7 +37,7 @@ function SignIn() {
   const [shake, setShake] = useState(0);
 
   useEffect(() => {
-    ownerFn("GET").then((d) => setClaimed(!!d.claimed)).catch(() => setClaimed(true));
+    ownerFn("GET").then((d) => { setClaimed(!!d.claimed); if (d.claimed) prepareTouchIdLogin(); }).catch(() => setClaimed(true));
   }, []);
 
   const fail = (msg: string) => { setError(msg); setShake(Date.now()); setBusy(false); };
@@ -65,6 +65,7 @@ function SignIn() {
     if (scan || busy) return;
     if (claimed === false) return fail("Set your password first. Touch ID can be added after you sign in.");
     if (!touchIdSupported()) return fail("This browser doesn't support Touch ID.");
+    if (touchIdWrongSite()) { window.location.href = `https://${TOUCH_ID_HOST}${window.location.pathname}`; return; }
     setError(""); setScan(true);
     try {
       await signInWithTouchId();

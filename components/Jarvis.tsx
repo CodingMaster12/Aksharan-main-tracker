@@ -1,51 +1,51 @@
 "use client";
+import { useRef, useState } from "react";
 import { jarvis, useJarvis } from "@/lib/jarvisStore";
+import { setLook, useLook } from "@/lib/appearance";
+import OrbCanvas from "./OrbCanvas";
 
-// The JARVIS emblem. Click it to talk; it animates while listening, thinking and speaking.
-const BARS = 48;
-const heights = Array.from({ length: BARS }, (_, i) => 10 + Math.round(18 * Math.abs(Math.sin(i * 1.7)) + 8 * Math.abs(Math.cos(i * 0.6))));
-
+// The Home emblem: a living golden energy sphere, or your own image brought to
+// life with the same light show. Click it to talk; drop an image on it to change it.
 export default function Jarvis() {
   const { open, status } = useJarvis();
+  const look = useLook();
+  const [hover, setHover] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const [err, setErr] = useState("");
+  const file = useRef<HTMLInputElement>(null);
   const live = open && status !== "idle";
   const label = { idle: "AT YOUR SERVICE", listening: "LISTENING…", thinking: "THINKING…", speaking: "SPEAKING", confirm: "CONFIRM?" }[status];
+  const use = (f?: File | null) => { if (f) setLook("orb", f).then(() => setErr(""), (e) => setErr(e.message)); };
+  const st = open ? status : "idle";
   return (
-    <button
-      className={`jarvis ${live ? `live st-${status}` : ""}`}
-      aria-label="Talk to J.A.R.V.I.S"
-      onClick={() => jarvis.summon()}
-    >
-      <span className="jarvis-halo" />
-      <svg className="rings" viewBox="0 0 300 300">
-        <g className="ring-c">
-          <circle cx="150" cy="150" r="146" fill="none" stroke="rgba(61,162,255,0.18)" strokeWidth="1" />
-          <circle cx="150" cy="150" r="146" fill="none" stroke="#3da2ff" strokeWidth="2" strokeDasharray="2 14" />
-        </g>
-        <g className="ring-a">
-          <circle cx="150" cy="150" r="128" fill="none" stroke="url(#jg)" strokeWidth="3" strokeDasharray="120 40 30 40" opacity="0.9" />
-        </g>
-        <g className="ring-b">
-          <circle cx="150" cy="150" r="112" fill="none" stroke="#9b6bff" strokeWidth="2" strokeDasharray="60 30 10 30" opacity="0.85" />
-          <circle cx="150" cy="38" r="4" fill="#22f08a" />
-        </g>
-        <circle className="ring-inner" cx="150" cy="150" r="70" fill="none" stroke="rgba(61,162,255,0.35)" strokeWidth="1" />
-        <defs>
-          <linearGradient id="jg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#3da2ff" /><stop offset="0.6" stopColor="#9b6bff" /><stop offset="1" stopColor="#22f08a" />
-          </linearGradient>
-        </defs>
-      </svg>
-      <span className="jarvis-wave">
-        {heights.map((h, i) => (
-          <span key={i} style={{ height: h, transform: `rotate(${(360 / BARS) * i}deg) translateY(56px)`, animationDelay: `${(i % 8) * 0.12}s` }} />
-        ))}
+    <div className={`jarvis-wrap ${drag ? "drag" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); use(e.dataTransfer.files[0]); }}>
+      <button
+        className={`jarvis orb ${look.orb ? "has-img" : ""} ${live ? `live st-${status}` : ""}`}
+        aria-label="Talk to J.A.R.V.I.S"
+        onClick={() => jarvis.summon()}
+        onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      >
+        {look.orb && (
+          <span className={`img-orb st-${st} ${hover ? "hot" : ""}`} aria-hidden>
+            <img src={look.orb} alt="" draggable={false} />
+            <span className="img-orb-flare" />
+          </span>
+        )}
+        {look.loaded && <OrbCanvas status={st} hover={hover} size={360} lite={!!look.orb} />}
+        <span className="jarvis-status mono">
+          <span className="dot orb-dot" />
+          <span className="js-idle">{live ? label : "J.A.R.V.I.S · ONLINE"}</span>
+          <span className="js-hover">{live ? label : "CLICK OR ⌘J TO TALK"}</span>
+        </span>
+      </button>
+      <span className="look-chips">
+        <button className="look-chip mono" onClick={() => file.current?.click()} title="Use your own image (or drop one on the emblem)">◐ {look.orb ? "CHANGE IMAGE" : "USE MY IMAGE"}</button>
+        {look.orb && <button className="look-chip mono" onClick={() => setLook("orb", null).catch((e) => setErr(e.message))}>RESET</button>}
       </span>
-      <span className="jarvis-core" />
-      <span className="jarvis-status mono">
-        <span className="dot blue" />
-        <span className="js-idle">{live ? label : "J.A.R.V.I.S · ONLINE"}</span>
-        <span className="js-hover">{live ? label : "CLICK OR ⌘J TO TALK"}</span>
-      </span>
-    </button>
+      {err && <span className="look-err">{err}</span>}
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { use(e.target.files?.[0]); e.target.value = ""; }} />
+    </div>
   );
 }

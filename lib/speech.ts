@@ -57,20 +57,41 @@ export function listen({ onText, onEnd, onError }: ListenHandlers, continuous = 
 }
 
 // ---- Speaking ----
+// Free voices vary a lot. We rank them: the downloaded "Premium"/"Enhanced"
+// Mac voices sound far richer than the default compact ones, then British
+// male voices that suit J.A.R.V.I.S, then Chrome's online UK voice.
+const GOOD_NAMES = /\b(jamie|daniel|oliver|arthur|malcolm|reed|evan|nathan|tom|aaron)\b/i;
+function score(v: SpeechSynthesisVoice) {
+  const id = `${v.name} ${v.voiceURI}`.toLowerCase();
+  let s = 0;
+  if (!v.lang.toLowerCase().startsWith("en")) return -100;
+  if (id.includes("premium")) s += 40;
+  else if (id.includes("enhanced") || id.includes("neural") || id.includes("natural")) s += 30;
+  if (/google uk english male/i.test(v.name)) s += 22;
+  if (v.lang === "en-GB") s += 12;
+  if (GOOD_NAMES.test(v.name)) s += 8;
+  if (/novelty|bells|bubbles|boing|cellos|whisper|zarvox|trinoids|bad news|good news|organ|wobble|jester|superstar|albert|fred|junior|ralph|kathy|grandma|grandpa|rocko|shelley|sandy|flo|eddy|reed/i.test(v.name) && !id.includes("premium") && !id.includes("enhanced")) s -= 30;
+  if (v.localService) s += 1;
+  return s;
+}
+/** English voices, best first. */
+export function voiceList(): SpeechSynthesisVoice[] {
+  if (!canSpeak()) return [];
+  return window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("en")).sort((a, b) => score(b) - score(a));
+}
+/** True when the best voice available is a basic (compact) one. */
+export const onlyBasicVoices = () => { const best = voiceList()[0]; return !best || score(best) < 30; };
+
 let chosen: SpeechSynthesisVoice | null = null;
 function pickVoice() {
   if (chosen) return chosen;
-  const voices = window.speechSynthesis?.getVoices() ?? [];
+  const voices = voiceList();
   const pref = (localStorage.getItem("jarvis-voice") || "").toLowerCase();
-  chosen =
-    (pref && voices.find((v) => v.name.toLowerCase() === pref)) ||
-    voices.find((v) => v.name === "Daniel" && v.lang.startsWith("en")) ||
-    voices.find((v) => /daniel|arthur|oliver/i.test(v.name) && v.lang === "en-GB") ||
-    voices.find((v) => v.lang === "en-GB") ||
-    voices.find((v) => v.lang.startsWith("en") && v.localService) ||
-    voices[0] || null;
+  chosen = (pref && voices.find((v) => v.voiceURI.toLowerCase() === pref || v.name.toLowerCase() === pref)) || voices[0] || null;
   return chosen;
 }
+export function setVoice(uri: string) { localStorage.setItem("jarvis-voice", uri); chosen = null; }
+export const currentVoice = () => (canSpeak() ? pickVoice() : null);
 export const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
 if (typeof window !== "undefined" && "speechSynthesis" in window) {
   window.speechSynthesis.addEventListener?.("voiceschanged", () => { chosen = null; });
@@ -85,8 +106,9 @@ export function speak(text: string): Promise<void> {
     const u = new SpeechSynthesisUtterance(text.replace(/[*_#`]/g, ""));
     const v = pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; }
-    u.rate = 1.04;
-    u.pitch = 0.95;
+    // Slightly slower and lower than default: fuller and calmer.
+    u.rate = 0.98;
+    u.pitch = 0.9;
     let done = false;
     const finish = () => { if (!done) { done = true; clearInterval(keepAlive); resolve(); } };
     u.onend = finish;
@@ -99,7 +121,11 @@ export function speak(text: string): Promise<void> {
 export const stopSpeaking = () => { if (canSpeak()) window.speechSynthesis.cancel(); };
 
 // ---- Hands-free commands: keep listening until you say "period" ----
-const END_WORD = /(?:[\s,]*\b(?:period|full stop)\b|\s*\.)\s*$/i;
+// The spoken words always end a command. A bare "." is different: Safari adds
+// one at every pause, so it only ends the command if you then stay quiet.
+const END_WORD = /[\s,]*\b(?:period|full stop)\b[\s.]*$/i;
+const END_DOT = /\.\s*$/;
+const DOT_GRACE = 3500;
 export type CommandHandlers = {
   onText: (text: string) => void;
   onDone: (command: string) => void;
@@ -112,10 +138,10 @@ export type CommandHandlers = {
  * silence, and gives up with "" if nothing is said within `idleMs`.
  * Returns a function that stops listening and runs what was heard so far.
  */
-export function listenForCommand({ onText, onDone, onError }: CommandHandlers, quietMs = 8000, idleMs = 15000) {
+export function listenForCommand({ onText, onDone, onError }: CommandHandlers, quietMs = 20000, idleMs = 25000, prefix = "") {
   const Ctor = recognitionCtor();
   if (!Ctor) { onError?.("This browser can't listen. Use Safari or Chrome."); onDone(""); return () => {}; }
-  let committed = "";      // text from finished recognition sessions
+  let committed = prefix;  // text from finished recognition sessions (or what you said before "keep talking")
   let live = "";           // text from the current session
   let finished = false;
   let rec: Rec | null = null;
@@ -128,7 +154,12 @@ export function listenForCommand({ onText, onDone, onError }: CommandHandlers, q
     try { rec?.abort(); } catch { /* already stopped */ }
     onDone(text().replace(END_WORD, "").trim());
   };
-  const arm = () => { if (timer) clearTimeout(timer); timer = setTimeout(finish, text() ? quietMs : idleMs); };
+  const arm = () => {
+    if (timer) clearTimeout(timer);
+    const t = text();
+    timer = setTimeout(finish, !t ? idleMs : END_DOT.test(t) ? DOT_GRACE : quietMs);
+  };
+
   const start = () => {
     if (finished) return;
     const r = new Ctor();
@@ -138,6 +169,7 @@ export function listenForCommand({ onText, onDone, onError }: CommandHandlers, q
     r.interimResults = true;
     let sessionFinal = "";
     r.onresult = (e) => {
+      if (finished) return;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
@@ -146,8 +178,8 @@ export function listenForCommand({ onText, onDone, onError }: CommandHandlers, q
       live = sessionFinal + " " + interim;
       const t = text();
       onText(t.replace(END_WORD, "").trim());
+      if (END_WORD.test(t)) return finish();
       arm();
-      if (END_WORD.test(t)) finish();
     };
     r.onerror = (e) => {
       if (e.error === "no-speech" || e.error === "aborted") return;

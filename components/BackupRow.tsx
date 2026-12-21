@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
-const TABLES = ["todos", "events", "habits", "folders", "projects", "appointments", "vault"] as const;
+const TABLES = ["todos", "events", "habits", "folders", "projects", "appointments", "options", "vault"] as const;
 
 /** Sidebar: last weekly cloud backup, plus a button to download everything as a file. */
 export default function BackupRow() {
